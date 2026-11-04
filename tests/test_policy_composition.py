@@ -126,7 +126,7 @@ class TestPolicy:
         # base_key is abstract: a Keying without it cannot be instantiated, so
         # the omission surfaces before any Redis key can be derived from it.
         with pytest.raises(TypeError, match="abstract"):
-            Incomplete()
+            Incomplete()  # type: ignore  # a negative testcase for typing check, jsut ignore it
 
     def test_get_size_dispatches_byindex_structure(self, mocker):
         """get_size picks SCARD vs ZCARD from scripts.index_structure."""
