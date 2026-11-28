@@ -48,7 +48,7 @@ from .utils import b64digest, calculate_callable_fullname
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import AsyncIterator
 
-    from .typing import KeyNameT, RedisAsyncClientT, RedisSyncClientT
+    from .typing import AsyncBackendProto, KeyNameT, SyncBackendProto
 
 __all__ = (
     "ClusterMultipleKeying",
@@ -141,7 +141,7 @@ class Keying(ABC):
         return f"{k}:0", f"{k}:1"
 
     def iterate_key_pairs(
-        self, redis_client: RedisSyncClientT, prefix: str, name: str
+        self, backend: SyncBackendProto, prefix: str, name: str
     ) -> Iterator[tuple[KeyNameT, KeyNameT]]:
         """Iterate over the ``(index key, value key)`` pairs owned by this policy (sync).
 
@@ -155,16 +155,16 @@ class Keying(ABC):
         yield self.calc_key_pair(prefix, name)
 
     async def aiterate_key_pairs(
-        self, redis_client: RedisAsyncClientT, prefix: str, name: str
+        self, backend: AsyncBackendProto, prefix: str, name: str
     ) -> AsyncIterator[tuple[KeyNameT, KeyNameT]]:
         """Async version of :meth:`iterate_key_pairs`."""
         yield self.calc_key_pair(prefix, name)
 
-    def purge_all_pairs(self, redis_client: RedisSyncClientT, prefix: str, name: str, batch_size: int = 500) -> int:
+    def purge_all_pairs(self, backend: SyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
         """Delete all Redis keys owned by this policy (sync).
 
         Args:
-            redis_client: A synchronous redis client.
+            backend: The synchronous backend resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of keys per deletion command.
@@ -172,13 +172,11 @@ class Keying(ABC):
         Returns:
             Number of keys deleted.
         """
-        return redis_client.delete(*self.calc_key_pair(prefix, name))
+        return backend.delete(*self.calc_key_pair(prefix, name))
 
-    async def apurge_all_pairs(
-        self, redis_client: RedisAsyncClientT, prefix: str, name: str, batch_size: int = 500
-    ) -> int:
+    async def apurge_all_pairs(self, backend: AsyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
         """Async version of :meth:`purge_all_pairs`."""
-        return await redis_client.delete(*self.calc_key_pair(prefix, name))
+        return await backend.delete(*self.calc_key_pair(prefix, name))
 
 
 class SingleKeying(Keying):
@@ -228,47 +226,45 @@ class MultipleKeying(Keying):
 
     @override
     def iterate_key_pairs(
-        self, redis_client: RedisSyncClientT, prefix: str, name: str
+        self, backend: SyncBackendProto, prefix: str, name: str
     ) -> Iterator[tuple[KeyNameT, KeyNameT]]:
-        for k in redis_client.scan_iter(match=self._index_pattern(prefix, name)):
+        for k in backend.scan_iter(match=self._index_pattern(prefix, name)):
             yield k, _hash_key_of(k)
 
     @override
     async def aiterate_key_pairs(
-        self, redis_client: RedisAsyncClientT, prefix: str, name: str
+        self, backend: AsyncBackendProto, prefix: str, name: str
     ) -> AsyncIterator[tuple[KeyNameT, KeyNameT]]:
-        async for k in redis_client.scan_iter(match=self._index_pattern(prefix, name)):
+        async for k in backend.scan_iter(match=self._index_pattern(prefix, name)):
             yield k, _hash_key_of(k)
 
     @override
-    def purge_all_pairs(self, redis_client: RedisSyncClientT, prefix: str, name: str, batch_size: int = 500) -> int:
+    def purge_all_pairs(self, backend: SyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
         """Enumerate keys with ``SCAN`` and delete them in batches with ``UNLINK``."""
         pat = f"{prefix}{name}:{self.key}:*"
         removed = 0
         batch: list[KeyNameT] = []
-        for key in redis_client.scan_iter(match=pat):  # type: ignore[union-attr]
+        for key in backend.scan_iter(match=pat):
             batch.append(key)
             if len(batch) >= batch_size:
-                removed += redis_client.unlink(*batch)
+                removed += backend.unlink(*batch)
                 batch.clear()
         if batch:
-            removed += redis_client.unlink(*batch)
+            removed += backend.unlink(*batch)
         return removed
 
     @override
-    async def apurge_all_pairs(
-        self, redis_client: RedisAsyncClientT, prefix: str, name: str, batch_size: int = 500
-    ) -> int:
+    async def apurge_all_pairs(self, backend: AsyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
         pat = f"{prefix}{name}:{self.key}:*"
         removed = 0
         batch: list[KeyNameT] = []
-        async for key in redis_client.scan_iter(match=pat):  # type: ignore[union-attr]
+        async for key in backend.scan_iter(match=pat):
             batch.append(key)
             if len(batch) >= batch_size:
-                removed += await redis_client.unlink(*batch)
+                removed += await backend.unlink(*batch)
                 batch.clear()
         if batch:
-            removed += await redis_client.unlink(*batch)
+            removed += await backend.unlink(*batch)
         return removed
 
     def _index_pattern(self, prefix: str, name: str) -> str:

@@ -10,9 +10,7 @@ from inspect import BoundArguments, Parameter, iscoroutinefunction, signature
 from logging import getLogger
 from typing import TYPE_CHECKING, Any, Generic, cast
 
-from redis import RedisError
-from redis.typing import EncodableT, EncodedT
-
+from .adapters import BACKEND_ERRORS, resolve_async, resolve_sync
 from .constants import DEFAULT_MAXSIZE, DEFAULT_PREFIX, DEFAULT_TTL
 from .exceptions import CacheMissError
 from .handler import HandlerContext
@@ -27,18 +25,17 @@ from .serializers import (
 )
 from .typing import (
     CallableTV,
+    EncodableT,
+    EncodedT,
     HashValueT,
     RedisAsyncClientT,
     RedisClientTV,
     RedisSyncClientT,
-    is_redis_async_client,
-    is_redis_sync_client,
 )
 
 if TYPE_CHECKING:  # pragma: no cover
-    from redis.typing import KeyT
-
     from .handler import HandlerProtocol
+    from .typing import KeyT
 
 
 __all__ = ("RedisFuncCache",)
@@ -234,7 +231,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
                 .. versionadded:: 0.5
 
-            ignore_redis_errors: Whether to ignore :class:`redis.RedisError` raised when reading from or writing to the redis server/cluster.
+            ignore_redis_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.BACKEND_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis server/cluster.
 
                 - When ``False`` (default), the error is re-raised to the caller of the decorated function.
                 - When ``True``, the error is logged and recorded in :attr:`Stats.err`, and the cache degrades gracefully:
@@ -621,7 +618,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
             field_ttl: Time-to-live (in seconds) for the cached field.
 
-            ignore_redis_errors: Whether to ignore :class:`redis.RedisError` raised when reading from or writing to the redis backend.
+            ignore_redis_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.BACKEND_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis backend.
 
                 - When :data:`None` (default), fall back to the instance-level :attr:`ignore_redis_errors` setting.
                 - When ``False``, the error is re-raised to the caller.
@@ -648,10 +645,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
         if ignore_redis_errors is None:
             ignore_redis_errors = self.ignore_redis_errors
         redis_client = self.get_redis_client()
-        if is_redis_async_client(redis_client):
-            raise TypeError(
-                f"The sync execution path requires a synchronous redis client, got {type(redis_client).__name__}"
-            )
+        backend = resolve_sync(redis_client, reason="The sync execution path requires a synchronous redis client")
         if stats:
             stats.count += 1
         handler = self._handler if handler is None else handler
@@ -664,7 +658,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
         if mode.read:
             try:
                 cached = self.policy.get(
-                    redis_client,
+                    backend,
                     self.prefix,
                     self.name,
                     user_function,
@@ -675,11 +669,11 @@ class RedisFuncCache(Generic[RedisClientTV]):
                     options=options,
                     located=(keys, hash_value),
                 )
-            except RedisError as redis_error:
+            except BACKEND_ERRORS as error:
                 if stats:
                     stats.err += 1
                 if ignore_redis_errors:
-                    self._logger.error("exec RedisError: %s", redis_error)
+                    self._logger.error("exec backend error: %s", error)
                 else:
                     raise
             else:
@@ -737,7 +731,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
                     user_retval_serialized = cast(EncodableT, handler.after_serialize(user_retval_serialized, ctx=ctx))
             try:
                 self.policy.put(
-                    redis_client,
+                    backend,
                     self.prefix,
                     self.name,
                     user_function,
@@ -751,11 +745,11 @@ class RedisFuncCache(Generic[RedisClientTV]):
                     options=options,
                     located=(keys, hash_value),
                 )
-            except RedisError as redis_error:
+            except BACKEND_ERRORS as error:
                 if stats:
                     stats.err += 1
                 if ignore_redis_errors:
-                    self._logger.error("exec RedisError: %s", redis_error)
+                    self._logger.error("exec backend error: %s", error)
                 else:
                     raise
             else:
@@ -782,10 +776,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
         if ignore_redis_errors is None:
             ignore_redis_errors = self.ignore_redis_errors
         redis_client = self.get_redis_client()
-        if is_redis_sync_client(redis_client):
-            raise TypeError(
-                f"The async execution path requires an asynchronous redis client, got {type(redis_client).__name__}"
-            )
+        backend = resolve_async(redis_client, reason="The async execution path requires an asynchronous redis client")
         if stats:
             stats.count += 1
         handler = handler if handler is not None else self._handler
@@ -798,7 +789,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
         if mode.read:
             try:
                 cached = await self.policy.aget(
-                    redis_client,
+                    backend,
                     self.prefix,
                     self.name,
                     user_function,
@@ -809,11 +800,11 @@ class RedisFuncCache(Generic[RedisClientTV]):
                     options=options,
                     located=(keys, hash_value),
                 )
-            except RedisError as redis_error:
+            except BACKEND_ERRORS as error:
                 if stats:
                     stats.err += 1
                 if ignore_redis_errors:
-                    self._logger.error("aexec RedisError: %s", redis_error)
+                    self._logger.error("aexec backend error: %s", error)
                 else:
                     raise
             else:
@@ -873,7 +864,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
                     )
             try:
                 await self.policy.aput(
-                    redis_client,
+                    backend,
                     self.prefix,
                     self.name,
                     user_function,
@@ -887,11 +878,11 @@ class RedisFuncCache(Generic[RedisClientTV]):
                     options=options,
                     located=(keys, hash_value),
                 )
-            except RedisError as redis_error:
+            except BACKEND_ERRORS as error:
                 if stats:
                     stats.err += 1
                 if ignore_redis_errors:
-                    self._logger.error("aexec RedisError: %s", redis_error)
+                    self._logger.error("aexec backend error: %s", error)
                 else:
                     raise
             else:
@@ -947,7 +938,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
                 .. versionadded:: 0.5
 
-            ignore_redis_errors: Whether to ignore :class:`redis.RedisError` raised when reading from or writing to the redis backend.
+            ignore_redis_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.BACKEND_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis backend.
 
                 - When :data:`None` (default), fall back to the instance-level :attr:`ignore_redis_errors` setting.
                 - When ``False``, the error is re-raised to the caller.
@@ -1275,20 +1266,16 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
         .. versionadded:: 1.0
         """
-        client = self.get_redis_client() if redis_client is None else redis_client
-        if is_redis_sync_client(client):
-            return self.policy.purge_all_pairs(client, self.prefix, self.name, batch_size)
-        raise TypeError(f"Expected a synchronous redis client, got {type(client).__name__}")
+        backend = resolve_sync(self.get_redis_client() if redis_client is None else redis_client)
+        return self.policy.purge_all_pairs(backend, self.prefix, self.name, batch_size)
 
     async def apurge(self, batch_size: int = 500, redis_client: RedisAsyncClientT | None = None) -> int:
         """Async version of :meth:`purge`.
 
         .. versionadded:: 1.0
         """
-        client = self.get_redis_client() if redis_client is None else redis_client
-        if is_redis_async_client(client):
-            return await self.policy.apurge_all_pairs(client, self.prefix, self.name, batch_size)
-        raise TypeError(f"Expected an asynchronous redis client, got {type(client).__name__}")
+        backend = resolve_async(self.get_redis_client() if redis_client is None else redis_client)
+        return await self.policy.apurge_all_pairs(backend, self.prefix, self.name, batch_size)
 
     def get_size(self, redis_client: RedisSyncClientT | None = None) -> int:
         """Get the number of items in the cache synchronously.
@@ -1306,20 +1293,16 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
         .. versionadded:: 1.0
         """
-        client = self.get_redis_client() if redis_client is None else redis_client
-        if is_redis_sync_client(client):
-            return self.policy.get_size(client, self.prefix, self.name)
-        raise TypeError(f"Expected a synchronous redis client, got {type(client).__name__}")
+        backend = resolve_sync(self.get_redis_client() if redis_client is None else redis_client)
+        return self.policy.get_size(backend, self.prefix, self.name)
 
     async def aget_size(self, redis_client: RedisAsyncClientT | None = None) -> int:
         """Async version of :meth:`get_size`.
 
         .. versionadded:: 1.0
         """
-        client = self.get_redis_client() if redis_client is None else redis_client
-        if is_redis_async_client(client):
-            return await self.policy.aget_size(client, self.prefix, self.name)
-        raise TypeError(f"Expected an asynchronous redis client, got {type(client).__name__}")
+        backend = resolve_async(self.get_redis_client() if redis_client is None else redis_client)
+        return await self.policy.aget_size(backend, self.prefix, self.name)
 
     def vacuum(self, batch_size: int = 500, redis_client: RedisSyncClientT | None = None) -> int:
         """Remove ZSET members whose hash fields have expired ("ghost" entries).
@@ -1338,17 +1321,13 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
         .. versionadded:: 1.0
         """
-        client = self.get_redis_client() if redis_client is None else redis_client
-        if is_redis_sync_client(client):
-            return self.policy.vacuum_all_pairs(client, self.prefix, self.name, batch_size)
-        raise TypeError(f"Expected a synchronous redis client, got {type(client).__name__}")
+        backend = resolve_sync(self.get_redis_client() if redis_client is None else redis_client)
+        return self.policy.vacuum_all_pairs(backend, self.prefix, self.name, batch_size)
 
     async def avacuum(self, batch_size: int = 500, redis_client: RedisAsyncClientT | None = None) -> int:
         """Async version of :meth:`vacuum`.
 
         .. versionadded:: 1.0
         """
-        client = self.get_redis_client() if redis_client is None else redis_client
-        if is_redis_async_client(client):
-            return await self.policy.avacuum_all_pairs(client, self.prefix, self.name, batch_size)
-        raise TypeError(f"Expected an asynchronous redis client, got {type(client).__name__}")
+        backend = resolve_async(self.get_redis_client() if redis_client is None else redis_client)
+        return await self.policy.avacuum_all_pairs(backend, self.prefix, self.name, batch_size)

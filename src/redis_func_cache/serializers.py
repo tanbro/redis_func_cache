@@ -5,8 +5,8 @@ always-available ``json`` and ``pickle`` serializers, plus any of ``dill``,
 ``bson``, ``msgpack``, ``cbor2``, ``yaml`` and ``cloudpickle`` whose packages
 are installed (the corresponding optional extras).
 
-Encoders produce :class:`bytes`; decoders accept whatever Redis returns
-(:class:`~redis.typing.EncodedT` — ``bytes``, or ``str`` under
+Encoders produce :class:`bytes`; decoders accept whatever the backend returns
+(:class:`~redis_func_cache.typing.EncodedT` — ``bytes``, or ``str`` under
 ``decode_responses=True``; ``memoryview`` is handled defensively).
 """
 
@@ -17,9 +17,7 @@ import pickle
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from redis.typing import EncodedT
-
-from .typing import SerializerName, is_module
+from .typing import EncodedT, SerializerName, is_module
 
 __all__ = (
     "SERIALIZERS",
@@ -69,12 +67,22 @@ else:  # pragma: no cover
         from yaml import SafeDumper as YamlDumper  # type: ignore[assignment, import-not-found]
         from yaml import SafeLoader as YamlLoader  # type: ignore[assignment, import-not-found]
 
+
+def _to_bytes(x: EncodedT) -> bytes:
+    """Coerce a decoded payload to ``bytes``.
+
+    ``str`` payloads arrive under ``decode_responses=True``; the binary
+    formats re-encode them (only JSON accepts text natively).
+    """
+    return x.encode() if isinstance(x, str) else bytes(x)
+
+
 json_encode = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":")).encode()
-json_decode = lambda x: json.loads(bytes(x) if isinstance(x, memoryview) else x)
+json_decode = lambda x: json.loads(x if isinstance(x, str) else bytes(x))
 
 _serializers: dict[SerializerName, SerializerPairT] = {
     "json": (json_encode, json_decode),
-    "pickle": (lambda x: pickle.dumps(x), lambda x: pickle.loads(x)),
+    "pickle": (lambda x: pickle.dumps(x), lambda x: pickle.loads(_to_bytes(x))),
 }
 
 
@@ -96,7 +104,7 @@ if is_module(bson):  # pragma: no cover
         return _bson.encode({"": x})
 
     def bson_decode(x: EncodedT) -> Any:
-        return _bson.decode(x)[""]
+        return _bson.decode(_to_bytes(x))[""]
 
     _serializers["bson"] = (bson_encode, bson_decode)
 
@@ -120,7 +128,7 @@ if is_module(cbor2):  # pragma: no cover
         return _cbor2.dumps(x)
 
     def cbor2_decode(x: EncodedT) -> Any:
-        return _cbor2.loads(x)
+        return _cbor2.loads(_to_bytes(x))
 
     _serializers["cbor"] = (cbor2_encode, cbor2_decode)
 
@@ -141,7 +149,7 @@ if is_module(cloudpickle):  # pragma: no cover
     def cloudpickle_encode(x: Any) -> bytes:
         return _cloudpickle.dumps(x)
 
-    _serializers["cloudpickle"] = (cloudpickle_encode, lambda x: pickle.loads(x))
+    _serializers["cloudpickle"] = (cloudpickle_encode, lambda x: pickle.loads(_to_bytes(x)))
 
 
 SERIALIZERS: Mapping[SerializerName, SerializerPairT] = _serializers

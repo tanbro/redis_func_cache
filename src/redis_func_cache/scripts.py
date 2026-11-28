@@ -30,20 +30,22 @@ from __future__ import annotations
 import math
 from abc import ABC
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, cast, overload
 from weakref import WeakKeyDictionary
 
-from redis.commands.core import AsyncScript, Script
-from redis.typing import ScriptTextT
-
 from .serializers import json_encode
-from .typing import RedisClientT
+from .typing import (
+    AsyncBackendProto,
+    AsyncCacheScriptProto,
+    CacheScriptProto,
+    EncodableT,
+    ScriptTextT,
+    SyncBackendProto,
+)
 from .utils import read_lua_file
 
 if TYPE_CHECKING:  # pragma: no cover
     from typing import Literal
-
-    from redis.typing import EncodableT
 
 __all__ = (
     "FifoScripts",
@@ -144,10 +146,10 @@ class Scripts(ABC):
     """
 
     def __init__(self) -> None:
-        self._registered: WeakKeyDictionary[RedisClientT, tuple[Script, Script] | tuple[AsyncScript, AsyncScript]] = (
-            WeakKeyDictionary()
-        )
-        self._registered_vacuum: WeakKeyDictionary[RedisClientT, Script | AsyncScript] = WeakKeyDictionary()
+        self._registered: WeakKeyDictionary[
+            Any, tuple[CacheScriptProto, CacheScriptProto] | tuple[AsyncCacheScriptProto, AsyncCacheScriptProto]
+        ] = WeakKeyDictionary()
+        self._registered_vacuum: WeakKeyDictionary[Any, CacheScriptProto | AsyncCacheScriptProto] = WeakKeyDictionary()
 
     def calc_ext_args(
         self,
@@ -182,46 +184,64 @@ class Scripts(ABC):
         """Read and clean the vacuum Lua script from package resources."""
         return read_lua_file(self.vacuum_script)
 
-    def register_scripts(self, redis_client: RedisClientT) -> tuple[Script, Script] | tuple[AsyncScript, AsyncScript]:
-        """Register the get/put Lua scripts against the given client.
+    @overload
+    def register_scripts(self, backend: SyncBackendProto) -> tuple[CacheScriptProto, CacheScriptProto]: ...
+
+    @overload
+    def register_scripts(self, backend: AsyncBackendProto) -> tuple[AsyncCacheScriptProto, AsyncCacheScriptProto]: ...
+
+    def register_scripts(
+        self, backend: SyncBackendProto | AsyncBackendProto
+    ) -> tuple[CacheScriptProto, CacheScriptProto] | tuple[AsyncCacheScriptProto, AsyncCacheScriptProto]:
+        """Register the get/put Lua scripts against the given backend.
 
         Registration is a local operation (the script SHA is computed, no
-        server round trip). Results are cached per client instance: with a
-        ``factory``, each call may receive a different client, and the returned
-        Script objects must follow it. A ``TypeError`` from the cache means the
-        client is unhashable or cannot be weak-referenced and is raised as-is.
+        server round trip). Results are cached per backend instance: with a
+        ``factory``, each call may receive a different client — and therefore
+        backend — and the returned script objects must follow it. A
+        ``TypeError`` from the cache means the backend is unhashable or cannot
+        be weak-referenced and is raised as-is.
 
         Args:
-            redis_client: The redis client to register the scripts with.
+            backend: The backend resolved from the bound cache's client.
 
         Returns:
-            Tuple of registered Script or AsyncScript objects (get, put).
+            Tuple of registered script objects (get, put), matching the
+            backend's nature.
         """
-        registered = self._registered.get(redis_client)
+        registered = self._registered.get(backend)
         if registered is None:
             script_texts = self.read_lua_scripts()
             registered = cast(
-                tuple[Script, Script] | tuple[AsyncScript, AsyncScript],
-                (redis_client.register_script(script_texts[0]), redis_client.register_script(script_texts[1])),
+                tuple[CacheScriptProto, CacheScriptProto] | tuple[AsyncCacheScriptProto, AsyncCacheScriptProto],
+                (backend.register_script(script_texts[0]), backend.register_script(script_texts[1])),
             )
-            self._registered[redis_client] = registered
+            self._registered[backend] = registered
         return registered
 
-    def register_vacuum_script(self, redis_client: RedisClientT) -> Script | AsyncScript:
-        """Register the vacuum Lua script against the given client.
+    @overload
+    def register_vacuum_script(self, backend: SyncBackendProto) -> CacheScriptProto: ...
 
-        Mirrors :meth:`register_scripts`, including the per-client cache.
+    @overload
+    def register_vacuum_script(self, backend: AsyncBackendProto) -> AsyncCacheScriptProto: ...
+
+    def register_vacuum_script(
+        self, backend: SyncBackendProto | AsyncBackendProto
+    ) -> CacheScriptProto | AsyncCacheScriptProto:
+        """Register the vacuum Lua script against the given backend.
+
+        Mirrors :meth:`register_scripts`, including the per-backend cache.
 
         Args:
-            redis_client: The redis client to register the script with.
+            backend: The backend resolved from the bound cache's client.
 
         Returns:
-            The registered vacuum Script or AsyncScript object.
+            The registered vacuum script object, matching the backend's nature.
         """
-        registered = self._registered_vacuum.get(redis_client)
+        registered = self._registered_vacuum.get(backend)
         if registered is None:
-            registered = redis_client.register_script(self.read_vacuum_script())
-            self._registered_vacuum[redis_client] = registered
+            registered = backend.register_script(self.read_vacuum_script())
+            self._registered_vacuum[backend] = registered
         return registered
 
 
