@@ -13,7 +13,7 @@ import pytest_asyncio
 from ._catches import ASYNC_CACHES
 
 
-@pytest_asyncio.fixture(autouse=True)
+@pytest_asyncio.fixture(autouse=True, loop_scope="session")
 async def clean_async_caches():
     """自动清理异步缓存的夹具，在每个测试前后运行。"""
     coros = (cache.apurge() for cache in ASYNC_CACHES.values())
@@ -26,7 +26,7 @@ async def clean_async_caches():
         pass
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_gather_same_key():
     """并发协程访问同一键：结果全部正确。"""
     for cache in ASYNC_CACHES.values():
@@ -40,7 +40,7 @@ async def test_gather_same_key():
         assert results == [42] * 20
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_gather_distinct_keys():
     """并发协程访问不同键：结果正确，条目数不超过 maxsize（原子脚本约束）。"""
     for cache in ASYNC_CACHES.values():
@@ -56,7 +56,7 @@ async def test_gather_distinct_keys():
         assert await cache.aget_size() <= cache.maxsize
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_concurrent_stampede_all_miss():
     """钉住已知限制（文档声明）：同键并发未命中没有 single-flight。
 
@@ -90,7 +90,7 @@ async def _stampede_all_miss(cache):
     assert await cache.aget_size() == 1
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_gather_exception():
     """并发协程下被缓存函数抛异常：每个协程都收到异常，且不留缓存条目。"""
     for cache in ASYNC_CACHES.values():

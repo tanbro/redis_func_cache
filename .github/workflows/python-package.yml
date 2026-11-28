@@ -147,9 +147,9 @@ jobs:
           server-url: redis://127.0.0.1:6390
 
       # The glide extra carries environment markers (no wheels for Python
-      # >= 3.15 or Windows): on such legs the session skips itself via
-      # tests/conftest.py, so this step is safe across the whole matrix.
+      # >= 3.15 or Windows); this step is gated to the versions with wheels.
       - name: Run shared test steps (Linux matrix, glide backend)
+        if: matrix.python-version != '3.15'
         uses: ./.github/actions/run-tests
         with:
           python-version: ${{ matrix.python-version }}

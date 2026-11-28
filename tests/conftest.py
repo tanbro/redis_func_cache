@@ -3,7 +3,12 @@ import asyncio
 import pytest
 import pytest_asyncio
 
-from ._catches import BACKEND_UNAVAILABLE, FUNC_CACHE_TEST_BACKEND, close_all_async_resources
+from ._catches import (
+    BACKEND_UNAVAILABLE,
+    FUNC_CACHE_TEST_BACKEND,
+    aglide_create_async_clients,
+    close_all_async_resources,
+)
 
 if BACKEND_UNAVAILABLE:
     # The selected backend's client library has no wheel for this interpreter
@@ -15,25 +20,20 @@ if BACKEND_UNAVAILABLE:
     )
 
 
-@pytest.fixture(scope="session")
-def event_loop():
-    """为异步测试创建一个会话范围的事件循环。"""
-    loop = asyncio.new_event_loop()
-    yield loop
-    try:
-        # 确保在关闭事件循环前清理所有异步资源
-        pending = asyncio.all_tasks(loop)
-        if pending:
-            loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
-    except RuntimeError:
-        # 如果事件循环已关闭，忽略错误
-        pass
-    finally:
-        if not loop.is_closed():
-            loop.close()
+@pytest_asyncio.fixture(scope="session", loop_scope="session", autouse=True)
+async def _create_glide_async_clients():
+    """Create the glide async clients once, on the session loop.
+
+    Glide async clients are loop-bound (results resolve on their creation
+    loop), so they must be created on — and used from — the same loop the
+    async tests run on. All async tests declare ``loop_scope="session"``.
+    """
+    if FUNC_CACHE_TEST_BACKEND == "glide":
+        await aglide_create_async_clients()
+    yield
 
 
-@pytest_asyncio.fixture(scope="session", autouse=True)
+@pytest_asyncio.fixture(scope="session", loop_scope="session", autouse=True)
 async def cleanup_all_async_resources():
     """在所有测试运行完毕后清理异步资源"""
     yield

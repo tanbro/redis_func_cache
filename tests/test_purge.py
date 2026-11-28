@@ -13,7 +13,7 @@ import pytest
 from redis_func_cache import RedisFuncCache, lru_policy
 from redis_func_cache.policies.lru import lru_multiple_policy
 
-from ._catches import async_redis_pool_factory, fresh_async_client, fresh_sync_client, redis_factory
+from ._catches import async_redis_pool_factory, fresh_sync_client, redis_factory
 
 POLICY_FACTORIES = [(lru_policy,), (lru_multiple_policy,)]
 
@@ -39,7 +39,7 @@ def test_single_policy_purge():
 
     zset_key, hmap_key = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
     assert cache.purge() == 2
-    assert client.exists(zset_key, hmap_key) == 0
+    assert sum(client.exists(k) for k in (zset_key, hmap_key)) == 0
     assert decorated("a") == "a"  # 缓存已清空，重新执行
 
 
@@ -87,12 +87,12 @@ def test_purge_on_empty_cache():
     assert cache.purge() == 0
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("policy_factory", POLICY_FACTORIES, ids=["single", "multiple"])
 async def test_apurge(policy_factory):
     """``apurge`` 的异步镜像测试。"""
     cache = make_async_cache(policy_factory[0])
-    client = fresh_async_client()
+    client = async_redis_pool_factory()
 
     async def echo(x):
         return x
@@ -121,20 +121,20 @@ def test_purge_one_pair():
 
     pair_a = cache.policy.calc_key_pair(cache.prefix, cache.name, echo_a)
     assert cache.policy.purge_one_pair(client, *pair_a) == 2
-    assert client.exists(*pair_a) == 0
+    assert sum(client.exists(k) for k in pair_a) == 0
 
     pair_b = cache.policy.calc_key_pair(cache.prefix, cache.name, echo_b)
-    assert client.exists(*pair_b) == 2  # 另一个函数的键对完好
+    assert sum(client.exists(k) for k in pair_b) == 2  # 另一个函数的键对完好
 
     # 删除不存在的键对返回 0
     assert cache.policy.purge_one_pair(client, *pair_a) == 0
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_apurge_one_pair():
     """``apurge_one_pair`` 的异步镜像测试。"""
     cache = make_async_cache(lru_multiple_policy)
-    client = fresh_async_client()
+    client = async_redis_pool_factory()
 
     async def echo(x):
         return x
@@ -144,5 +144,5 @@ async def test_apurge_one_pair():
 
     pair = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
     assert await cache.policy.apurge_one_pair(client, *pair) == 2
-    assert await client.exists(*pair) == 0
+    assert sum([await client.exists(k) for k in pair]) == 0
     assert await cache.policy.apurge_one_pair(client, *pair) == 0

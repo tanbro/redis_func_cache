@@ -82,7 +82,7 @@ def test_sync_decorated_function_rejects_async_client(async_client):
         echo(1)
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_decorated_function_rejects_sync_client(sync_client):
     cache = RedisFuncCache("validation-test", lru_policy, redis_client=sync_client)
 
@@ -100,7 +100,7 @@ def test_purge_rejects_wrong_client_kind(async_client):
         cache.purge(redis_client=async_client)
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_apurge_rejects_wrong_client_kind(sync_client):
     cache = RedisFuncCache("validation-test", lru_policy, redis_client=sync_client)
     with pytest.raises(TypeError, match="asynchronous"):

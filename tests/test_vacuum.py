@@ -16,7 +16,7 @@ from redis_func_cache.policies.hyperbolic import hyperbolic_policy
 from redis_func_cache.policies.lru import lru_multiple_policy
 from redis_func_cache.policies.rr import rr_policy
 
-from ._catches import async_redis_pool_factory, fresh_async_client, fresh_sync_client, redis_factory
+from ._catches import async_redis_pool_factory, fresh_sync_client, redis_factory
 from ._mocks import patch_object
 
 # 回归说明：vacuum 脚本曾对 RR 策略的 SET 索引执行 ZSCAN 而报 WRONGTYPE，
@@ -101,7 +101,7 @@ def test_vacuum_on_empty_cache():
 
     assert cache.vacuum() == 0
     zset_key, hmap_key = cache.policy.calc_key_pair(cache.prefix, cache.name)
-    assert client.exists(zset_key, hmap_key) == 0
+    assert sum(client.exists(k) for k in (zset_key, hmap_key)) == 0
 
 
 def test_vacuum_with_small_batch_size():
@@ -124,12 +124,12 @@ def test_vacuum_with_small_batch_size():
     assert client.zcard(zset_key) == 0
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("policy_factory", POLICY_FACTORIES, ids=["single", "multiple", "rr"])
 async def test_avacuum_removes_ghosts(policy_factory):
     """``avacuum`` 的异步镜像测试。"""
     cache = make_async_cache(policy_factory[0])
-    client = fresh_async_client()
+    client = async_redis_pool_factory()
 
     async def echo(x):
         return x
@@ -164,7 +164,7 @@ def test_multiple_policy_get_size():
     assert cache.get_size() == 4
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_multiple_policy_aget_size():
     """``aget_size`` 的异步镜像测试。"""
     cache = make_async_cache(lru_multiple_policy)
@@ -252,7 +252,7 @@ def test_field_ttl_expiry_vacuum_collects(policy):
     cache.policy.purge_all_pairs(client, cache.prefix, cache.name)
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("policy", [lru_policy, rr_policy], ids=["lru", "rr"])
 async def test_async_field_ttl_expiry_lazy_cleanup_on_miss(policy):
     """真实字段过期 + 异步 miss 惰性清理。"""
@@ -283,7 +283,7 @@ async def test_async_field_ttl_expiry_lazy_cleanup_on_miss(policy):
     await cache.policy.apurge_all_pairs(client, cache.prefix, cache.name)
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("policy", [lru_policy, rr_policy], ids=["lru", "rr"])
 async def test_async_field_ttl_expiry_vacuum_collects(policy):
     """真实字段过期 + ``avacuum`` 批量清理。"""
