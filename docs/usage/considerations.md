@@ -131,7 +131,7 @@ What the library does **not** manage is the concurrency of the surrounding machi
 
 ### Redis Client Lifecycle
 
-The cache issues single Lua script invocations through the [redis-py][] client you supply (directly, or via `factory` for each operation). It does **not** manage connections, threads or event loops — those semantics are defined by redis-py, and how you wire the client is your application's decision. Please consult the redis-py documentation for your client type; the main points, at the time of writing:
+The cache issues single Lua script invocations through the client you supply (directly, or via `factory` for each operation) — redis-py, valkey-py, or another supported family (see [Client Libraries](client-libraries.md)). It does **not** manage connections, threads or event loops — those semantics are defined by the client library, and how you wire the client is your application's decision. The guidance below is phrased in redis-py terms; valkey-py behaves the same (it is the same API shape, and the library verifies each family separately). The main points, at the time of writing:
 
 - **Synchronous `redis.Redis`** is thread-safe for command execution: each command runs on a connection drawn from the client's [`ConnectionPool`](https://redis-py.readthedocs.io/en/stable/connections.html#connection-pool), so one client (and its pool) may be shared across threads.
 - **`Pipeline` and `PubSub` objects** carry per-object state and must not be shared across threads. This library never creates them, but your own code should.
@@ -143,7 +143,7 @@ Practical guidance for the `factory` argument:
 - The factory is invoked every time the cache needs a client, so it should return a **lightweight client sharing one pre-configured pool** — e.g. `redis.Redis.from_pool(pool)` — never construct a new pool per call. Creating a pool (or connection) per invocation leaks connections and defeats redis-py's server-side Lua script cache (`EVALSHA` falls back to `EVAL` for each fresh client).
 - All clients produced by one factory must address the same logical Redis dataset, otherwise cache keys and bookkeeping are scattered across servers.
 
-For best results, use the library with Redis 6.0 or newer to take advantage of native Lua script atomicity and advanced connection management features.
+For best results, use the library with Redis 6.0+ or Valkey 7.2+ to take advantage of native Lua script atomicity and advanced connection management features.
 
 ### Function Execution Concurrency
 

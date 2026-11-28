@@ -1,15 +1,13 @@
 """``iterate_key_pairs`` / ``aiterate_key_pairs`` 的集成测试。
 
 单策略应产出静态键对；多策略经 ``SCAN`` 流式枚举每个函数的键对。
-集群变体依赖 ``REDIS_CLUSTER_NODES`` 环境变量（docker/redis.compose.yaml）。
+集群变体依赖集群节点环境变量（REDIS_CLUSTER_NODES / VALKEY_CLUSTER_NODES，
+见 docker/redis.compose.yaml 与 docker/valkey.compose.yaml）。
 """
 
 from uuid import uuid4
 
 import pytest
-from redis import Redis
-from redis.asyncio.cluster import RedisCluster as AsyncRedisCluster
-from redis.connection import ConnectionPool
 
 from redis_func_cache import RedisFuncCache, lru_policy
 from redis_func_cache.policies.fifo import fifo_cluster_multiple_policy, fifo_cluster_policy
@@ -24,6 +22,9 @@ from ._catches import (
     CLUSTER_MULTI_CACHES,
     REDIS_CLUSTER_NODES,
     REDIS_URL,
+    AsyncClusterClient,
+    ConnectionPool,
+    SyncClient,
     async_redis_pool_factory,
 )
 
@@ -31,7 +32,7 @@ SYNC_POOL = ConnectionPool.from_url(REDIS_URL)
 
 
 def make_sync_cache(policy) -> RedisFuncCache:
-    return RedisFuncCache(uuid4().hex, policy, factory=lambda: Redis(connection_pool=SYNC_POOL))
+    return RedisFuncCache(uuid4().hex, policy, factory=lambda: SyncClient(connection_pool=SYNC_POOL))
 
 
 def make_async_cache(policy) -> RedisFuncCache:
@@ -39,12 +40,12 @@ def make_async_cache(policy) -> RedisFuncCache:
 
 
 def make_async_cluster_cache(policy) -> RedisFuncCache:
-    holder: list[AsyncRedisCluster] = []
+    holder: list[AsyncClusterClient] = []
 
     def factory():
         """每个缓存实例单例复用集群客户端：factory 每次访问都会被调用。"""
         if not holder:
-            holder.append(AsyncRedisCluster(startup_nodes=ASYNC_CLUSTER_NODES))  # type: ignore[abstract,arg-type]
+            holder.append(AsyncClusterClient(startup_nodes=ASYNC_CLUSTER_NODES))  # type: ignore[abstract,arg-type]
         return holder[0]
 
     return RedisFuncCache(uuid4().hex, policy, factory=factory)

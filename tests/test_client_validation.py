@@ -1,17 +1,18 @@
 """Constructor-level validation: key-fragment characters and client sync/async kind.
 
 None of these tests need a live Redis server: every rejection happens before
-the first command is issued.
+the first command is issued. The client family follows
+``FUNC_CACHE_TEST_BACKEND`` (see ``tests/_catches.py``).
 """
 
 import asyncio
 from collections.abc import Generator
 
 import pytest
-from redis import Redis
-from redis.asyncio import Redis as AsyncRedis
 
 from redis_func_cache import RedisFuncCache, lru_policy
+
+from ._catches import bare_async_client, bare_sync_client
 
 BAD_FRAGMENTS = [
     "with-star*",
@@ -24,15 +25,15 @@ BAD_FRAGMENTS = [
 
 
 @pytest.fixture
-def sync_client() -> Generator[Redis]:
-    client = Redis()
+def sync_client() -> Generator:
+    client = bare_sync_client()
     yield client
     client.close()
 
 
 @pytest.fixture
-def async_client() -> Generator[AsyncRedis]:
-    client = AsyncRedis()
+def async_client() -> Generator:
+    client = bare_async_client()
     yield client
     # detach the lazy pool without touching the network; use a private loop so
     # the session-level current-loop state managed by conftest stays intact

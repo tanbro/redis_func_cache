@@ -73,6 +73,14 @@ except ImportError:  # pragma: no cover - redis extra not installed
 else:
     _register_family("redis-py", _redis_matches, _redis_create)
 
+try:
+    from ._valkey import create_backend as _valkey_create
+    from ._valkey import matches as _valkey_matches
+except ImportError:  # pragma: no cover - valkey extra not installed
+    pass
+else:
+    _register_family("valkey-py", _valkey_matches, _valkey_create)
+
 
 def _unsupported_message(client: Any) -> str:
     cls = type(client)

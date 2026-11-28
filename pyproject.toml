@@ -34,7 +34,6 @@ classifiers = [
 dynamic = ["version"]
 
 dependencies = [
-  "redis>=5.2,<9",
   "typing-extensions>=4.5.0; python_version<'3.12'",
 ]
 
@@ -46,8 +45,13 @@ issues = "https://github.com/tanbro/redis_func_cache/issues"
 source = "https://github.com/tanbro/redis_func_cache.git"
 
 [project.optional-dependencies]
+# Client-library extras: exactly one is needed at runtime. The resolved client
+# is wrapped into a backend adapter (see redis_func_cache.adapters).
+redis = ["redis>=5.2,<9"]
+valkey = ["valkey>=6.1"]
 all = [
   "redis[hiredis]",
+  "valkey",
   "Pygments>=2.9",
   "dill>=0.3.6",
   "pymongo>=3.9",

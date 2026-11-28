@@ -7,7 +7,7 @@ import asyncio
 import sys
 from uuid import uuid4
 
-from redis_func_cache.typing import is_redis_async_client
+from redis_func_cache.typing import is_async_client
 
 from ._catches import ASYNC_CACHES
 
@@ -45,7 +45,7 @@ async def main():
     tasks = []
     for cache in ASYNC_CACHES.values():
         client = cache.get_redis_client()
-        assert is_redis_async_client(client)
+        assert is_async_client(client)
         if hasattr(client, "aclose"):
             tasks.append(client.aclose())
         elif hasattr(client, "close"):

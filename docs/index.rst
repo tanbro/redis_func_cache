@@ -45,6 +45,7 @@ Contents
    :titlesonly:
 
    usage/quickstart
+   usage/client-libraries
    usage/configuration
    usage/eviction-policies
    usage/advanced-usage

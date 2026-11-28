@@ -1,0 +1,126 @@
+"""Backend resolution: family detection, memoization, and rejection.
+
+These tests run without a live server — resolution is a local operation. The
+valkey family is exercised when its extra is installed (it is, with
+``--all-extras``); its absence skips those cases instead of failing, so a
+minimal ``redis``-only install still validates the core behavior.
+"""
+
+import importlib.util
+
+import pytest
+
+from redis_func_cache.adapters import resolve, resolve_async, resolve_sync
+from redis_func_cache.typing import is_async_client, is_sync_client
+
+from ._catches import bare_async_client, bare_sync_client
+
+has_valkey = importlib.util.find_spec("valkey") is not None
+
+
+def test_bare_sync_client_resolves_to_sync_backend():
+    client = bare_sync_client()
+    backend = resolve(client)
+    assert backend.is_async is False
+
+
+def test_bare_async_client_resolves_to_async_backend():
+    client = bare_async_client()
+    backend = resolve(client)
+    assert backend.is_async is True
+
+
+def test_resolution_is_memoized_per_client_instance():
+    client = bare_sync_client()
+    assert resolve(client) is resolve(client)
+    other = bare_sync_client()
+    assert resolve(client) is not resolve(other)
+
+
+def test_unsupported_client_raises_type_error():
+    class NotAClient:
+        """No client-like methods at all."""
+
+    with pytest.raises(TypeError, match="Unsupported client type"):
+        resolve(NotAClient())
+
+
+def test_none_raises_type_error():
+    with pytest.raises(TypeError, match="got None"):
+        resolve(None)
+
+
+def test_resolve_sync_rejects_async_client():
+    client = bare_async_client()
+    with pytest.raises(TypeError, match="Expected a synchronous redis client, got "):
+        resolve_sync(client)
+
+
+def test_resolve_sync_custom_reason():
+    client = bare_async_client()
+    with pytest.raises(TypeError, match="The sync execution path requires a synchronous redis client, got "):
+        resolve_sync(client, reason="The sync execution path requires a synchronous redis client")
+
+
+def test_resolve_async_rejects_sync_client():
+    client = bare_sync_client()
+    with pytest.raises(TypeError, match="Expected an asynchronous redis client, got "):
+        resolve_async(client)
+
+
+def test_capability_guards_agree_with_resolution():
+    sync_client = bare_sync_client()
+    async_client = bare_async_client()
+    assert is_sync_client(sync_client)
+    assert is_async_client(async_client)
+    assert not is_async_client(sync_client)
+    assert not is_sync_client(async_client)
+
+
+def test_capability_guard_raises_for_unresolvable_object():
+    class NoCommands:
+        """Not even ``execute_command`` to probe."""
+
+    with pytest.raises(TypeError, match="synchronous or asynchronous"):
+        is_async_client(NoCommands())
+
+
+@pytest.mark.skipif(not has_valkey, reason="valkey extra is not installed")
+def test_valkey_family_resolves_to_its_own_backend():
+    from valkey import Valkey
+    from valkey.asyncio import Valkey as AsyncValkey
+
+    from redis_func_cache.adapters._valkey import AsyncValkeyBackend, ValkeyBackend
+
+    sync_client = Valkey()
+    sync_backend = resolve(sync_client)
+    async_backend = resolve(AsyncValkey())
+    assert type(sync_backend) is ValkeyBackend
+    assert sync_backend.is_async is False
+    assert type(async_backend) is AsyncValkeyBackend
+    assert async_backend.is_async is True
+    # The memoization map is shared across families: same instance, same backend.
+    assert resolve(sync_client) is sync_backend
+
+
+@pytest.mark.skipif(not has_valkey, reason="valkey extra is not installed")
+def test_valkey_backend_passthrough_calls():
+    """The valkey backend delegates every contract method to the wrapped client."""
+    from unittest.mock import MagicMock
+
+    from redis_func_cache.adapters._valkey import ValkeyBackend
+
+    client = MagicMock()
+    backend = ValkeyBackend(client)
+    backend.register_script("return 1")
+    client.register_script.assert_called_once_with("return 1")
+    backend.scan_iter(match="a:*")
+    client.scan_iter.assert_called_once_with(match="a:*")
+    backend.delete("k1", "k2")
+    client.delete.assert_called_once_with("k1", "k2")
+    backend.unlink("k1")
+    client.unlink.assert_called_once_with("k1")
+    backend.scard("s")
+    client.scard.assert_called_once_with("s")
+    backend.zcard("z")
+    client.zcard.assert_called_once_with("z")
