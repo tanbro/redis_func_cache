@@ -187,9 +187,11 @@ jobs:
           server-url: redis://127.0.0.1:6390
           upload-codecov: "false"
 
+      # GLIDE wheels cover Python <= 3.14: pin the interpreter explicitly.
       - name: Run shared test steps (macOS, glide backend)
         uses: ./.github/actions/run-tests
         with:
+          python-version: "3.14"
           test-backend: glide
           server-url: redis://127.0.0.1:6390
           upload-codecov: "false"
