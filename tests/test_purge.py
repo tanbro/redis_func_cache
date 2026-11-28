@@ -9,22 +9,17 @@
 from uuid import uuid4
 
 import pytest
-from redis import Redis
-from redis.asyncio import Redis as AsyncRedis
-from redis.connection import ConnectionPool
 
 from redis_func_cache import RedisFuncCache, lru_policy
 from redis_func_cache.policies.lru import lru_multiple_policy
 
-from ._catches import REDIS_URL, async_redis_pool_factory
+from ._catches import async_redis_pool_factory, fresh_async_client, fresh_sync_client, redis_factory
 
 POLICY_FACTORIES = [(lru_policy,), (lru_multiple_policy,)]
 
-SYNC_POOL = ConnectionPool.from_url(REDIS_URL)
-
 
 def make_sync_cache(policy) -> RedisFuncCache:
-    return RedisFuncCache(uuid4().hex, policy, factory=lambda: Redis(connection_pool=SYNC_POOL))
+    return RedisFuncCache(uuid4().hex, policy, factory=redis_factory)
 
 
 def make_async_cache(policy) -> RedisFuncCache:
@@ -34,7 +29,7 @@ def make_async_cache(policy) -> RedisFuncCache:
 def test_single_policy_purge():
     """单策略 purge 删除两个静态键，返回 2，之后重新计算。"""
     cache = make_sync_cache(lru_policy)
-    client = Redis.from_url(REDIS_URL)
+    client = fresh_sync_client()
 
     def echo(x):
         return x
@@ -51,7 +46,7 @@ def test_single_policy_purge():
 def test_multiple_policy_purge():
     """多策略 purge 经 SCAN 枚举删除所有函数的键对，返回键数。"""
     cache = make_sync_cache(lru_multiple_policy)
-    client = Redis.from_url(REDIS_URL)
+    client = fresh_sync_client()
 
     def echo_a(x):
         return x
@@ -70,7 +65,7 @@ def test_multiple_policy_purge():
 def test_multiple_policy_purge_with_small_batch_size():
     """batch_size=1 时分批 UNLINK 仍删除全部键，计数准确。"""
     cache = make_sync_cache(lru_multiple_policy)
-    client = Redis.from_url(REDIS_URL)
+    client = fresh_sync_client()
 
     def echo_a(x):
         return x
@@ -97,7 +92,7 @@ def test_purge_on_empty_cache():
 async def test_apurge(policy_factory):
     """``apurge`` 的异步镜像测试。"""
     cache = make_async_cache(policy_factory[0])
-    client = AsyncRedis.from_url(REDIS_URL)
+    client = fresh_async_client()
 
     async def echo(x):
         return x
@@ -113,7 +108,7 @@ async def test_apurge(policy_factory):
 def test_purge_one_pair():
     """policy.purge_one_pair 只删除指定键对，其余键对不受影响。"""
     cache = make_sync_cache(lru_multiple_policy)
-    client = Redis.from_url(REDIS_URL)
+    client = fresh_sync_client()
 
     def echo_a(x):
         return x
@@ -139,7 +134,7 @@ def test_purge_one_pair():
 async def test_apurge_one_pair():
     """``apurge_one_pair`` 的异步镜像测试。"""
     cache = make_async_cache(lru_multiple_policy)
-    client = AsyncRedis.from_url(REDIS_URL)
+    client = fresh_async_client()
 
     async def echo(x):
         return x

@@ -2,27 +2,27 @@ import asyncio
 from uuid import uuid4
 
 import pytest
-from redis.asyncio import Redis as AsyncRedis
 
 from redis_func_cache import RedisFuncCache, lru_t_policy
 
-from ._catches import REDIS_URL
+from ._catches import fresh_async_client
 from ._mocks import patch_object
 
 
 @pytest.fixture
 def async_redis_client():
     """创建独立的异步Redis客户端"""
-    client = AsyncRedis.from_url(REDIS_URL)
+    client = fresh_async_client()
     yield client
     # 清理客户端
     try:
         loop = asyncio.get_event_loop()
         if not loop.is_closed():
-            if aclose := getattr(client, "aclose", None):
-                loop.run_until_complete(aclose)
-            else:
-                loop.run_until_complete(client.close())
+            closer = getattr(client, "aclose", None) or getattr(client, "close", None)
+            if closer is not None:
+                result = closer()
+                if asyncio.iscoroutine(result):
+                    loop.run_until_complete(result)
     except Exception:  # noqa: BLE001, S110
         pass
 

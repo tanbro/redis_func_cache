@@ -107,6 +107,8 @@ __all__ = (
     "bare_async_client",
     "bare_sync_client",
     "close_all_async_resources",
+    "fresh_async_client",
+    "fresh_sync_client",
     "make_async_cluster_client_factory",
     "redis_factory",
 )
@@ -165,6 +167,19 @@ def _load_family() -> dict[str, Any]:
             "AsyncConnectionPool": None,
             "SERVER_URL": url,
             "SERVER_CLUSTER_NODES": getenv("GLIDE_CLUSTER_NODES") or None,
+            # Shared singletons: GLIDE has no pool and per-test clients would leak connections.
+            "fresh_sync": lambda: singleton(
+                "sync",
+                lambda: glide_sync.GlideClient(  # type: ignore[abstract]
+                    config=glide_sync.GlideClientConfiguration(addresses=[glide_sync.NodeAddress(host, port)])
+                ),
+            ),
+            "fresh_async": lambda: singleton(
+                "async",
+                lambda: glide.GlideClient(  # type: ignore[abstract]
+                    config=glide.GlideClientConfiguration(addresses=[glide.NodeAddress(host, port)])
+                ),
+            ),
             "bare_sync": lambda: glide_sync.GlideClient(  # type: ignore[abstract]
                 config=glide_sync.GlideClientConfiguration(
                     addresses=[glide_sync.NodeAddress(host, port)], lazy_connect=True
@@ -351,6 +366,9 @@ def _redis_like_family(
         "SERVER_CLUSTER_NODES": cluster_env,
         "bare_sync": lambda: sync_cls(),
         "bare_async": lambda: async_cls(),
+        # A client not shared with the cache dicts, for tests that inspect raw keys.
+        "fresh_sync": lambda: sync_cls.from_url(server_url),
+        "fresh_async": lambda: async_cls.from_url(server_url),
         "sync_factory": sync_factory,
         "async_factory": async_factory,
         "cluster_sync_factory": cluster_sync_factory,
@@ -384,6 +402,12 @@ REDIS_CLUSTER_NODES = SERVER_CLUSTER_NODES
 def _unavailable_factory(*_args: Any, **_kwargs: Any) -> Any:
     raise RuntimeError(f"The {FUNC_CACHE_TEST_BACKEND!r} backend client library is not installed in this environment")
 
+
+fresh_sync_client: Callable[[], Any] = _FAMILY.get("fresh_sync", _unavailable_factory)
+"""A client not shared with the cache dicts, for tests that inspect raw keys."""
+
+fresh_async_client: Callable[[], Any] = _FAMILY.get("fresh_async", _unavailable_factory)
+"""Async counterpart of :func:`fresh_sync_client`."""
 
 bare_sync_client: Callable[[], Any] = _FAMILY.get("bare_sync", _unavailable_factory)
 """A bare sync client of the family under test, for pre-connect validation tests."""
