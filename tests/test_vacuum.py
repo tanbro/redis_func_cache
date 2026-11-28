@@ -10,23 +10,18 @@ import time
 from uuid import uuid4
 
 import pytest
-from redis import Redis
-from redis.asyncio import Redis as AsyncRedis
-from redis.connection import ConnectionPool
 
 from redis_func_cache import RedisFuncCache, lru_policy
 from redis_func_cache.policies.hyperbolic import hyperbolic_policy
 from redis_func_cache.policies.lru import lru_multiple_policy
 from redis_func_cache.policies.rr import rr_policy
 
-from ._catches import REDIS_URL, async_redis_pool_factory
+from ._catches import async_redis_pool_factory, fresh_async_client, fresh_sync_client, redis_factory
 from ._mocks import patch_object
 
 # 回归说明：vacuum 脚本曾对 RR 策略的 SET 索引执行 ZSCAN 而报 WRONGTYPE，
 # rr_policy 参数化覆盖该修复。
 POLICY_FACTORIES = [(lru_policy,), (lru_multiple_policy,), (rr_policy,)]
-
-SYNC_POOL = ConnectionPool.from_url(REDIS_URL)
 
 
 def _index_size(client, index_key) -> int:
@@ -48,7 +43,7 @@ async def _aindex_size(client, index_key) -> int:
 
 
 def make_sync_cache(policy) -> RedisFuncCache:
-    return RedisFuncCache(uuid4().hex, policy, factory=lambda: Redis(connection_pool=SYNC_POOL))
+    return RedisFuncCache(uuid4().hex, policy, factory=redis_factory)
 
 
 def make_async_cache(policy) -> RedisFuncCache:
@@ -59,7 +54,7 @@ def make_async_cache(policy) -> RedisFuncCache:
 def test_vacuum_removes_ghosts(policy_factory):
     """字段全部过期后，vacuum 清除全部幽灵成员。"""
     cache = make_sync_cache(policy_factory[0])
-    client = Redis.from_url(REDIS_URL)
+    client = fresh_sync_client()
 
     def echo(x):
         return x
@@ -80,7 +75,7 @@ def test_vacuum_removes_ghosts(policy_factory):
 def test_vacuum_keeps_live_entries():
     """只清除过期字段对应的成员，活条目不受影响。"""
     cache = make_sync_cache(lru_policy)
-    client = Redis.from_url(REDIS_URL)
+    client = fresh_sync_client()
 
     def echo(x):
         return x
@@ -102,7 +97,7 @@ def test_vacuum_keeps_live_entries():
 def test_vacuum_on_empty_cache():
     """空缓存上 vacuum 返回 0，且不创建任何键。"""
     cache = make_sync_cache(lru_policy)
-    client = Redis.from_url(REDIS_URL)
+    client = fresh_sync_client()
 
     assert cache.vacuum() == 0
     zset_key, hmap_key = cache.policy.calc_key_pair(cache.prefix, cache.name)
@@ -112,7 +107,7 @@ def test_vacuum_on_empty_cache():
 def test_vacuum_with_small_batch_size():
     """小 batch_size 时游标循环仍能清除全部幽灵。"""
     cache = make_sync_cache(lru_policy)
-    client = Redis.from_url(REDIS_URL)
+    client = fresh_sync_client()
 
     def echo(x):
         return x
@@ -134,7 +129,7 @@ def test_vacuum_with_small_batch_size():
 async def test_avacuum_removes_ghosts(policy_factory):
     """``avacuum`` 的异步镜像测试。"""
     cache = make_async_cache(policy_factory[0])
-    client = AsyncRedis.from_url(REDIS_URL)
+    client = fresh_async_client()
 
     async def echo(x):
         return x
@@ -323,7 +318,7 @@ def test_vacuum_reclaims_orphan_metadata_field():
     还要删除两个 HASH 字段，否则元数据成为永久孤儿。
     """
     cache = make_sync_cache(hyperbolic_policy)
-    client = Redis.from_url(REDIS_URL)
+    client = fresh_sync_client()
 
     def echo(x):
         return x

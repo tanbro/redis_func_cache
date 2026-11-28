@@ -35,11 +35,20 @@ def sync_client() -> Generator:
 def async_client() -> Generator:
     client = bare_async_client()
     yield client
-    # detach the lazy pool without touching the network; use a private loop so
-    # the session-level current-loop state managed by conftest stays intact
+    # release resources without touching the network; use a private loop so
+    # the session-level current-loop state managed by conftest stays intact.
+    # Family-tolerant: redis-py/valkey-py clients have a connection_pool to
+    # detach; glide clients have a close()/aclose() instead.
     loop = asyncio.new_event_loop()
     try:
-        loop.run_until_complete(client.connection_pool.disconnect())
+        closer = getattr(client, "aclose", None) or getattr(client, "close", None)
+        if closer is not None:
+            result = closer()
+            if asyncio.iscoroutine(result):
+                loop.run_until_complete(result)
+        pool = getattr(client, "connection_pool", None)
+        if pool is not None and hasattr(pool, "disconnect"):
+            loop.run_until_complete(pool.disconnect())
     finally:
         loop.close()
 
