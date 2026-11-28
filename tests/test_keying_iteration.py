@@ -16,23 +16,18 @@ from redis_func_cache.policies.rr import rr_cluster_multiple_policy, rr_cluster_
 
 from ._catches import (
     ASYNC_CACHES,
-    ASYNC_CLUSTER_NODES,
     ASYNC_MULTI_CACHES,
     CLUSTER_CACHES,
     CLUSTER_MULTI_CACHES,
     REDIS_CLUSTER_NODES,
-    REDIS_URL,
-    AsyncClusterClient,
-    ConnectionPool,
-    SyncClient,
     async_redis_pool_factory,
+    make_async_cluster_client_factory,
+    redis_factory,
 )
-
-SYNC_POOL = ConnectionPool.from_url(REDIS_URL)
 
 
 def make_sync_cache(policy) -> RedisFuncCache:
-    return RedisFuncCache(uuid4().hex, policy, factory=lambda: SyncClient(connection_pool=SYNC_POOL))
+    return RedisFuncCache(uuid4().hex, policy, factory=redis_factory)
 
 
 def make_async_cache(policy) -> RedisFuncCache:
@@ -40,15 +35,13 @@ def make_async_cache(policy) -> RedisFuncCache:
 
 
 def make_async_cluster_cache(policy) -> RedisFuncCache:
-    holder: list[AsyncClusterClient] = []
+    # 每个缓存实例独立工厂：工厂内单例复用集群客户端，factory 每次访问都会被调用。
+    cluster_factory = make_async_cluster_client_factory(_parse_nodes(REDIS_CLUSTER_NODES))
+    return RedisFuncCache(uuid4().hex, policy, factory=cluster_factory)
 
-    def factory():
-        """每个缓存实例单例复用集群客户端：factory 每次访问都会被调用。"""
-        if not holder:
-            holder.append(AsyncClusterClient(startup_nodes=ASYNC_CLUSTER_NODES))  # type: ignore[abstract,arg-type]
-        return holder[0]
 
-    return RedisFuncCache(uuid4().hex, policy, factory=factory)
+def _parse_nodes(env: str | None) -> list[tuple[str, int]]:
+    return [(n.rsplit(":", 1)[0], int(n.rsplit(":", 1)[1])) for n in (env or "").split()]
 
 
 def _norm(key) -> str:

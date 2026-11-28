@@ -16,6 +16,7 @@ from redis_func_cache.typing import is_async_client, is_sync_client
 from ._catches import bare_async_client, bare_sync_client
 
 has_valkey = importlib.util.find_spec("valkey") is not None
+has_glide = importlib.util.find_spec("glide") is not None and importlib.util.find_spec("glide_sync") is not None
 
 
 def test_bare_sync_client_resolves_to_sync_backend():
@@ -124,3 +125,57 @@ def test_valkey_backend_passthrough_calls():
     client.scard.assert_called_once_with("s")
     backend.zcard("z")
     client.zcard.assert_called_once_with("z")
+
+
+@pytest.mark.skipif(not has_glide, reason="glide extra is not installed")
+def test_glide_family_resolves_to_its_own_backend():
+    from glide import GlideClient
+    from glide_sync import GlideClient as SyncGlideClient
+
+    from redis_func_cache.adapters._glide import AsyncGlideBackend, GlideBackend
+
+    sync_client = SyncGlideClient(config=_glide_sync_config(lazy=True))
+    async_client = GlideClient(config=_glide_async_config(lazy=True))
+    sync_backend = resolve(sync_client)
+    async_backend = resolve(async_client)
+    assert type(sync_backend) is GlideBackend
+    assert sync_backend.is_async is False
+    assert type(async_backend) is AsyncGlideBackend
+    assert async_backend.is_async is True
+    assert resolve(sync_client) is sync_backend
+
+
+@pytest.mark.skipif(not has_glide, reason="glide extra is not installed")
+def test_glide_backend_shape_adaptation():
+    """GLIDE's list-shaped delete/unlink and invoke_script wrap into contract shapes."""
+    from unittest.mock import MagicMock
+
+    from redis_func_cache.adapters._glide import GlideBackend
+
+    client = MagicMock()
+    backend = GlideBackend(client)
+    script = backend.register_script("return 1")
+    script(keys=("k",), args=(1,))
+    called_script, called_kwargs = client.invoke_script.call_args.args[0], client.invoke_script.call_args.kwargs
+    assert called_kwargs == {"keys": ["k"], "args": [1]}
+    assert called_script is not None
+    backend.delete("k1", "k2")
+    client.delete.assert_called_once_with(["k1", "k2"])
+    backend.unlink("k1")
+    client.unlink.assert_called_once_with(["k1"])
+    backend.scard("s")
+    client.scard.assert_called_once_with("s")
+    backend.zcard("z")
+    client.zcard.assert_called_once_with("z")
+
+
+def _glide_sync_config(lazy: bool = False):
+    from glide_sync import GlideClientConfiguration, NodeAddress
+
+    return GlideClientConfiguration(addresses=[NodeAddress("127.0.0.1", 6390)], lazy_connect=lazy)
+
+
+def _glide_async_config(lazy: bool = False):
+    from glide import GlideClientConfiguration, NodeAddress
+
+    return GlideClientConfiguration(addresses=[NodeAddress("127.0.0.1", 6390)], lazy_connect=lazy)

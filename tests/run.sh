@@ -31,7 +31,7 @@ fi
 # 由 CI 的 lint job 全量执行；本脚本只负责多版本 pytest。
 
 read -r -a PYTHON_LIST <<< "${PYTHON_LIST:-3.11 3.12 3.13 3.14 3.15}"
-read -r -a BACKEND_LIST <<< "${BACKEND_LIST:-redis valkey}"
+read -r -a BACKEND_LIST <<< "${BACKEND_LIST:-redis valkey glide}"
 for PYTHON in "${PYTHON_LIST[@]}"; do
     # 各版本固定独立路径，配合容器里的 volume 跨次运行增量复用
     export UV_PROJECT_ENVIRONMENT="/venvs/${PYTHON}"
@@ -53,7 +53,13 @@ for PYTHON in "${PYTHON_LIST[@]}"; do
                 export FUNC_CACHE_TEST_BACKEND=valkey
                 export VALKEY_URL="${VALKEY_URL:-redis://127.0.0.1:6390}"
                 export VALKEY_CLUSTER_NODES="${VALKEY_CLUSTER_NODES:-127.0.0.1:6391 127.0.0.1:6392 127.0.0.1:6393}"
-                unset REDIS_URL REDIS_CLUSTER_NODES
+                unset REDIS_URL REDIS_CLUSTER_NODES GLIDE_URL GLIDE_CLUSTER_NODES
+                ;;
+            glide)
+                export FUNC_CACHE_TEST_BACKEND=glide
+                export GLIDE_URL="${GLIDE_URL:-redis://127.0.0.1:6390}"
+                export GLIDE_CLUSTER_NODES="${GLIDE_CLUSTER_NODES:-127.0.0.1:6391 127.0.0.1:6392 127.0.0.1:6393}"
+                unset REDIS_URL REDIS_CLUSTER_NODES VALKEY_URL VALKEY_CLUSTER_NODES
                 ;;
             *)
                 log "Unknown backend: ${BACKEND}" >&2

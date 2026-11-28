@@ -49,6 +49,12 @@ def _installed_error_types() -> tuple[type[Exception], ...]:
         types.append(ValkeyError)
     except ImportError:  # pragma: no cover - valkey extra not installed
         pass
+    for module_name in ("glide", "glide_sync"):
+        try:
+            module = __import__(module_name)
+            types.append(module.GlideError)
+        except ImportError:  # pragma: no cover - glide extra not installed
+            pass
     return tuple(types)
 
 
@@ -80,6 +86,14 @@ except ImportError:  # pragma: no cover - valkey extra not installed
     pass
 else:
     _register_family("valkey-py", _valkey_matches, _valkey_create)
+
+try:
+    from ._glide import create_backend as _glide_create
+    from ._glide import matches as _glide_matches
+except ImportError:  # pragma: no cover - glide extra not installed
+    pass
+else:
+    _register_family("valkey-glide", _glide_matches, _glide_create)
 
 
 def _unsupported_message(client: Any) -> str:

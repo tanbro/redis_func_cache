@@ -24,16 +24,24 @@ Install exactly one client extra (plus any serializer extras you want):
 | ------------------------------------------------------- | -------- | ------------------------------------------------------------------- | -------------------------------- |
 | [redis-py](https://redis-py.readthedocs.io/) ≥ 5.2, < 9 | `redis`  | `redis.Redis`, `redis.cluster.RedisCluster`, `redis.asyncio.*`      | [Redis](https://redis.io) 6.0+   |
 | [valkey-py](https://valkey-py.readthedocs.io/) ≥ 6.1    | `valkey` | `valkey.Valkey`, `valkey.cluster.ValkeyCluster`, `valkey.asyncio.*` | [Valkey](https://valkey.io) 7.2+ |
+| [valkey-glide](https://glide.valkey.io/) ≥ 2.0          | `glide`  | `glide.GlideClient`, `glide.GlideClusterClient`, `glide_sync.*`     | [Valkey](https://valkey.io) 7.2+ |
 
 ```bash
 pip install "redis_func_cache[redis]"    # redis-py — Redis servers, and Valkey servers via RESP
 pip install "redis_func_cache[valkey]"   # valkey-py — Valkey-native deployments
+pip install "redis_func_cache[glide]"    # valkey-glide — GLIDE-backed deployments
 ```
 
-Either client works against either server (both speak RESP2/RESP3); choose the one your
+Either client works against either server (all speak RESP2/RESP3); choose the one your
 application already standardizes on — the library wraps it either way. A bare install without a
 client extra raises `ImportError` at first use, and an unsupported client object raises
 `TypeError` naming the supported families.
+
+The `glide` extra installs both official GLIDE bindings — the async `valkey-glide` (import
+module `glide`) and the sync `valkey-glide-sync` (import module `glide_sync`), side by side on
+one Rust core. Their wheels cover macOS and Linux on Python 3.9–3.14 only, so the extra carries
+matching environment markers: on platforms without wheels it installs nothing, and a glide
+backend test run skips itself (`tests/conftest.py`).
 
 ## Server feature requirements
 
@@ -70,8 +78,10 @@ Practical consequences:
 - Your `factory` and pool habits are unchanged — the backend wraps whatever the factory returns,
   per invocation (see [Redis Client Lifecycle](considerations.md#redis-client-lifecycle)).
 - `ignore_redis_errors` catches the error base classes of the **installed** client families
-  (`redis.RedisError`, `valkey.exceptions.ValkeyError`, ...), so degradation behaves the same
-  whichever family is bound.
+  (`redis.RedisError`, `valkey.exceptions.ValkeyError`, `glide.GlideError`, ...), so degradation
+  behaves the same whichever family is bound.
 - Supporting a further redis-py-shaped client means writing one adapter module (a dozen
-  delegating methods); a structurally different client (e.g. valkey-glide's `invoke_script`
-  shape) needs a thin script-call adapter on top of the same contract.
+  delegating methods); a structurally different client needs a thin adapter on top of the same
+  contract — the valkey-glide adapter is the worked example: script invocation wraps
+  `invoke_script(Script(code), ...)`, `delete`/`unlink` take lists, and `scan` replies are
+  `[cursor, keys]` arrays with a stateful cluster cursor.

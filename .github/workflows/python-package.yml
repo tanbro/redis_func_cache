@@ -146,6 +146,16 @@ jobs:
           test-backend: valkey
           server-url: redis://127.0.0.1:6390
 
+      # The glide extra carries environment markers (no wheels for Python
+      # >= 3.15 or Windows): on such legs the session skips itself via
+      # tests/conftest.py, so this step is safe across the whole matrix.
+      - name: Run shared test steps (Linux matrix, glide backend)
+        uses: ./.github/actions/run-tests
+        with:
+          python-version: ${{ matrix.python-version }}
+          test-backend: glide
+          server-url: redis://127.0.0.1:6390
+
   unittest-macos:
     runs-on: macos-latest
     needs: [pre-commit]
@@ -174,6 +184,13 @@ jobs:
         uses: ./.github/actions/run-tests
         with:
           test-backend: valkey
+          server-url: redis://127.0.0.1:6390
+          upload-codecov: "false"
+
+      - name: Run shared test steps (macOS, glide backend)
+        uses: ./.github/actions/run-tests
+        with:
+          test-backend: glide
           server-url: redis://127.0.0.1:6390
           upload-codecov: "false"
 
