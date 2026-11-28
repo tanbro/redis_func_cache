@@ -28,7 +28,7 @@ via :func:`redis_func_cache.adapters._installed_error_types`.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import glide
 import glide_sync
@@ -90,17 +90,23 @@ class GlideBackend:
         if isinstance(self._client, glide_sync.GlideClusterClient):
             cursor = glide_sync.ClusterScanCursor()
             while not cursor.is_finished():
-                result = self._client.scan(cursor, match=match)
-                cursor, keys = result[0], result[1]
+                # The reply is [next_cursor, keys]; GLIDE annotates the raw
+                # reply array as List[Union[ClusterScanCursor, List[bytes]]],
+                # so the positions are narrowed with casts to its own types.
+                reply = self._client.scan(cursor, match=match)
+                cursor = cast(glide_sync.ClusterScanCursor, reply[0])
+                keys = cast("list[bytes]", reply[1])
                 yield from keys
         else:
-            cursor = 0
+            scan_cursor: int = 0
             while True:
-                result = self._client.scan(cursor, match=match)
-                yield from result[1]
-                if result[0] in (0, b"0", "0"):
+                reply = self._client.scan(scan_cursor, match=match)
+                yield from cast("list[bytes]", reply[1])
+                if reply[0] in (0, b"0", "0"):
                     return
-                cursor = result[0]
+                # RESP SCAN answers an integer cursor; GLIDE's loose reply
+                # annotation does not express it.
+                scan_cursor = cast("int", reply[0])
 
     def delete(self, *keys: KeyNameT) -> int:
         return self._client.delete(list(keys))
@@ -133,19 +139,23 @@ class AsyncGlideBackend:
         if isinstance(self._client, glide.GlideClusterClient):
             cursor = glide.ClusterScanCursor()
             while not cursor.is_finished():
-                result = await self._client.scan(cursor, match=match)
-                cursor, keys = result[0], result[1]
+                # See the sync scan_iter: the reply is [next_cursor, keys].
+                reply = await self._client.scan(cursor, match=match)
+                cursor = cast(glide.ClusterScanCursor, reply[0])
+                keys = cast("list[bytes]", reply[1])
                 for key in keys:
                     yield key
         else:
-            cursor = 0
+            scan_cursor: int = 0
             while True:
-                result = await self._client.scan(cursor, match=match)
-                for key in result[1]:
+                reply = await self._client.scan(scan_cursor, match=match)
+                for key in cast("list[bytes]", reply[1]):
                     yield key
-                if result[0] in (0, b"0", "0"):
+                if reply[0] in (0, b"0", "0"):
                     return
-                cursor = result[0]
+                # RESP SCAN answers an integer cursor; GLIDE's loose reply
+                # annotation does not express it.
+                scan_cursor = cast("int", reply[0])
 
     async def delete(self, *keys: KeyNameT) -> int:
         return await self._client.delete(list(keys))
