@@ -19,6 +19,7 @@ def clean_caches():
         cache.purge()
 
 
+@pytest.mark.timeout(180)
 def test_cache_ttl():
     """测试缓存项的独立超时功能。"""
     for cache in CACHES.values():

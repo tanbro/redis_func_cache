@@ -34,10 +34,10 @@ def test_rebuild_when_index_key_missing(policy):
     assert decorated("a") == "a"
     index_key, hmap_key = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
     client.delete(index_key)
-    assert client.exists(index_key, hmap_key) == 1
+    assert sum(client.exists(k) for k in (index_key, hmap_key)) == 1
 
     assert decorated("a") == "a"  # miss → put 重建
-    assert client.exists(index_key, hmap_key) == 2
+    assert sum(client.exists(k) for k in (index_key, hmap_key)) == 2
     assert cache.policy.get_size(client, cache.prefix, cache.name) == 1
 
 
@@ -49,10 +49,10 @@ def test_rebuild_when_hash_key_missing(policy):
     assert decorated("a") == "a"
     index_key, hmap_key = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
     client.delete(hmap_key)
-    assert client.exists(index_key, hmap_key) == 1
+    assert sum(client.exists(k) for k in (index_key, hmap_key)) == 1
 
     assert decorated("a") == "a"  # miss → put 重建
-    assert client.exists(index_key, hmap_key) == 2
+    assert sum(client.exists(k) for k in (index_key, hmap_key)) == 2
     assert cache.policy.get_size(client, cache.prefix, cache.name) == 1
 
 
@@ -79,7 +79,7 @@ def test_both_keys_missing_recreates_cleanly():
     client.delete(index_key, hmap_key)
 
     assert decorated("a") == "a"
-    assert client.exists(index_key, hmap_key) == 2
+    assert sum(client.exists(k) for k in (index_key, hmap_key)) == 2
     assert 0 < client.ttl(index_key) <= 60
     assert 0 < client.ttl(hmap_key) <= 60
     assert cache.policy.get_size(client, cache.prefix, cache.name) == 1

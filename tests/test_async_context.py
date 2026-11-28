@@ -5,14 +5,14 @@ import pytest
 
 from redis_func_cache import RedisFuncCache, lru_t_policy
 
-from ._catches import fresh_async_client
+from ._catches import async_redis_pool_factory
 from ._mocks import patch_object
 
 
 @pytest.fixture
 def async_redis_client():
     """创建独立的异步Redis客户端"""
-    client = fresh_async_client()
+    client = async_redis_pool_factory()
     yield client
     # 清理客户端
     try:
@@ -42,7 +42,7 @@ def cache(async_redis_client):
 
 
 class TestAsyncContext:
-    @pytest.mark.asyncio
+    @pytest.mark.asyncio(loop_scope="session")
     async def test_no_cache(self, cache):
         """测试 no_cache 上下文管理器是否正确禁用读写操作。"""
 
@@ -80,7 +80,7 @@ class TestAsyncContext:
                 mock_put.assert_not_called()
                 assert result == val
 
-    @pytest.mark.asyncio
+    @pytest.mark.asyncio(loop_scope="session")
     async def test_read_only(self, cache):
         """测试 read_only 上下文管理器是否只允许读取操作。"""
 
@@ -106,7 +106,7 @@ class TestAsyncContext:
                     # 确保返回值正确
                     assert result == val
 
-    @pytest.mark.asyncio
+    @pytest.mark.asyncio(loop_scope="session")
     async def test_write_only(self, cache):
         """测试 write_only 上下文管理器是否只允许写入操作。"""
 
@@ -140,7 +140,7 @@ class TestAsyncContext:
                 mock_put.assert_not_called()
                 assert result == val
 
-    @pytest.mark.asyncio
+    @pytest.mark.asyncio(loop_scope="session")
     async def test_mode_cross_coroutine(self, cache):
         """测试 mode 在跨 coroutine 环境中的隔离性。"""
         from asyncio import create_task

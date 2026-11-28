@@ -8,11 +8,11 @@
 from uuid import uuid4
 
 import pytest
-from redis import Redis
-from redis.asyncio import Redis as AsyncRedis
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from redis_func_cache import RedisFuncCache, lru_policy
+
+from ._catches import async_redis_pool_factory, redis_factory
 
 
 def _boom_sync(*args, **kwargs):
@@ -32,11 +32,11 @@ async def _miss_async(*args, **kwargs):
 
 
 def make_sync_cache(**kwargs) -> RedisFuncCache:
-    return RedisFuncCache(uuid4().hex, lru_policy, factory=Redis, **kwargs)
+    return RedisFuncCache(uuid4().hex, lru_policy, factory=redis_factory, **kwargs)
 
 
 def make_async_cache(**kwargs) -> RedisFuncCache:
-    return RedisFuncCache(uuid4().hex, lru_policy, factory=AsyncRedis, **kwargs)
+    return RedisFuncCache(uuid4().hex, lru_policy, factory=async_redis_pool_factory, **kwargs)
 
 
 class TestSyncExec:
@@ -152,7 +152,7 @@ class TestSyncExec:
 class TestAsyncAexec:
     """异步路径（``aexec``）的错误处置。"""
 
-    @pytest.mark.asyncio(loop_scope="function")
+    @pytest.mark.asyncio(loop_scope="session")
     async def test_read_error_raised_by_default(self, monkeypatch: pytest.MonkeyPatch):
         cache = make_async_cache()
 
@@ -170,7 +170,7 @@ class TestAsyncAexec:
         assert stats.exec == 0
         assert stats.write == 0
 
-    @pytest.mark.asyncio(loop_scope="function")
+    @pytest.mark.asyncio(loop_scope="session")
     async def test_read_error_ignored_degrades_to_execution(self, monkeypatch: pytest.MonkeyPatch):
         cache = make_async_cache(ignore_redis_errors=True)
         calls = []
@@ -194,7 +194,7 @@ class TestAsyncAexec:
         assert stats.miss == 0
         assert stats.exec == 1
 
-    @pytest.mark.asyncio(loop_scope="function")
+    @pytest.mark.asyncio(loop_scope="session")
     async def test_write_error_raised_by_default(self, monkeypatch: pytest.MonkeyPatch):
         cache = make_async_cache()
 
@@ -213,7 +213,7 @@ class TestAsyncAexec:
         assert stats.err == 1
         assert stats.write == 0
 
-    @pytest.mark.asyncio(loop_scope="function")
+    @pytest.mark.asyncio(loop_scope="session")
     async def test_write_error_ignored_returns_result(self, monkeypatch: pytest.MonkeyPatch):
         cache = make_async_cache(ignore_redis_errors=True)
 
@@ -232,7 +232,7 @@ class TestAsyncAexec:
         assert stats.err == 1
         assert stats.write == 0
 
-    @pytest.mark.asyncio(loop_scope="function")
+    @pytest.mark.asyncio(loop_scope="session")
     async def test_decorate_overrides_instance(self, monkeypatch: pytest.MonkeyPatch):
         cache = make_async_cache(ignore_redis_errors=True)
 

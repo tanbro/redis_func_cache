@@ -38,7 +38,13 @@ for PYTHON in "${PYTHON_LIST[@]}"; do
 
     # 每个客户端家族全量跑一遍套件（FUNC_CACHE_TEST_BACKEND，见 tests/_catches.py）：
     # 这是"不假定 redis-py/valkey-py 同构"的实证机制，而非抽样。
-    for BACKEND in "${BACKEND_LIST[@]}"; do
+    # glide 轮子只发布到 Python <= 3.14；3.15 腿跳过 glide。
+    BACKENDS=("${BACKEND_LIST[@]}")
+    if [ "${PYTHON}" = "3.15" ]; then
+        BACKENDS=("${BACKENDS[@]/glide/}")
+        BACKENDS=("${BACKENDS[@]}")
+    fi
+    for BACKEND in "${BACKENDS[@]}"; do
         log "================================================================"
         log "Begin of Python ${PYTHON} pytest (backend: ${BACKEND})"
         log "================================================================"

@@ -97,7 +97,7 @@ def test_iterate_key_pairs_accept_any_client_type():
     assert list(cache.policy.iterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name))
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_single_aiterate_key_pairs():
     """单策略 aiterate 的异步镜像测试。"""
     cache = make_async_cache(lru_policy)
@@ -111,7 +111,7 @@ async def test_single_aiterate_key_pairs():
     assert pairs == {_norm_pair(cache.policy.calc_key_pair(cache.prefix, cache.name, echo))}
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_multiple_aiterate_key_pairs():
     """多策略 aiterate 的异步镜像测试。"""
 
@@ -182,7 +182,7 @@ def test_cluster_multiple_iterate_key_pairs(cache_name):
         cache.policy.purge_all_pairs(cache.get_redis_client(), cache.prefix, cache.name)
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_single_aget_size_and_aiterate():
     """异步单策略缓存：aget_size 与 maxsize 一致，aiterate 产出静态键对。"""
     for cache in ASYNC_CACHES.values():
@@ -202,7 +202,7 @@ async def test_async_single_aget_size_and_aiterate():
         assert pairs == {_norm_pair(cache.policy.calc_key_pair(cache.prefix, cache.name, echo))}
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_multiple_aget_size_and_aiterate():
     """异步多策略缓存：aget_size 为各函数条目之和，aiterate 产出全部键对。"""
     for cache in ASYNC_MULTI_CACHES.values():
@@ -228,7 +228,7 @@ async def test_async_multiple_aget_size_and_aiterate():
         }
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.skipif(not REDIS_CLUSTER_NODES, reason="REDIS_CLUSTER_NODES environment variable is not set")
 @pytest.mark.parametrize(
     "policy", [lru_cluster_policy, rr_cluster_policy, fifo_cluster_policy], ids=["lru", "rr", "fifo"]
@@ -255,7 +255,7 @@ async def test_async_cluster_single_keying(policy):
     assert await cache.aget_size() == 0
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.skipif(not REDIS_CLUSTER_NODES, reason="REDIS_CLUSTER_NODES environment variable is not set")
 @pytest.mark.parametrize(
     "policy",

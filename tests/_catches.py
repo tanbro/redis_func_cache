@@ -103,15 +103,248 @@ __all__ = (
     "REDIS_URL",
     "SERVER_CLUSTER_NODES",
     "SERVER_URL",
+    "aglide_create_async_clients",
     "async_redis_pool_factory",
     "bare_async_client",
     "bare_sync_client",
     "close_all_async_resources",
-    "fresh_async_client",
     "fresh_sync_client",
     "make_async_cluster_client_factory",
     "redis_factory",
 )
+
+
+class _GlideCompatPipeline:
+    """Buffered redis-py-shaped pipeline over a glide sync client."""
+
+    def __init__(self, compat: _GlideSyncCompat) -> None:
+        self._compat = compat
+        self._ops: list[tuple[str, tuple, dict]] = []
+
+    def __getattr__(self, name: str):
+        def record(*args: Any, **kwargs: Any):
+            self._ops.append((name, args, kwargs))
+            return self
+
+        return record
+
+    def execute(self) -> list:
+        results = []
+        for name, args, kwargs in self._ops:
+            results.append(getattr(self._compat, name)(*args, **kwargs))
+        return results
+
+
+class _GlideSyncCompat:
+    """redis-py-shaped test view over a glide_sync client.
+
+    Test files assert raw server state with redis-py-shaped calls (variadic
+    ``exists`` / ``delete`` / ``unlink``, ``scan_iter``, ``zrange(...,
+    withscores=True)``, ``hset(key, field, value)``), which glide exposes with
+    different signatures. Only the test harness needs this view: the backend
+    contract itself always talks to raw glide clients.
+    """
+
+    is_async = False
+
+    def __init__(self, client: Any, is_cluster: bool = False) -> None:
+        self._client = client
+        self.is_cluster = is_cluster
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._client, name)
+
+    # glide-shaped contract passthroughs (used by the backend adapter).
+    # The glide_sync binding has no register_script: wrap a Script object and
+    # expose the invoke_script-callable shape the adapter expects.
+    def register_script(self, script: Any) -> Any:
+        from glide_sync import Script as _SyncScript
+
+        script_obj = _SyncScript(script)
+
+        def _invoke(keys: Any = None, args: Any = None) -> Any:
+            return self._client.invoke_script(script_obj, keys=list(keys or []), args=_glide_encode_args(args or []))
+
+        return _invoke
+
+    def invoke_script(self, script: Any, keys: Any = None, args: Any = None) -> Any:
+        return self._client.invoke_script(script, keys=keys, args=args)
+
+    def scan(self, cursor: Any, match: Any = None, **kwargs: Any) -> Any:
+        if getattr(self, "is_cluster", False):
+            # GLIDE cluster scan takes a stateful cursor object; keep it here
+            # across calls and answer the [cursor, keys] reply shape.
+            from glide_sync import ClusterScanCursor
+
+            if not isinstance(cursor, ClusterScanCursor):
+                cursor = ClusterScanCursor()
+            reply = self._client.scan(cursor, match=match)
+            print("SYNC compat cluster scan:", len(reply[1]), "keys")
+            return reply
+        return self._client.scan(cursor, match=match, **kwargs)
+
+    # redis-py-shaped conveniences
+    def exists(self, *args: Any) -> int:
+        keys = list(args[0]) if len(args) == 1 and isinstance(args[0], (list, tuple)) else list(args)
+        return sum(self._client.exists([k]) for k in keys)
+
+    def delete(self, *args: Any) -> int:
+        keys = list(args[0]) if len(args) == 1 and isinstance(args[0], (list, tuple)) else list(args)
+        return self._client.delete(keys)
+
+    def unlink(self, *args: Any) -> int:
+        keys = list(args[0]) if len(args) == 1 and isinstance(args[0], (list, tuple)) else list(args)
+        return self._client.unlink(keys)
+
+    def scan_iter(self, *, match: Any = None) -> Any:
+        cursor: Any = b"0"
+        while True:
+            # Route through self.scan so cluster clients get their stateful
+            # cursor handling.
+            reply = self.scan(cursor, match=match)
+            yield from reply[1]
+            if reply[0] in (0, b"0", "0") or getattr(reply[0], "is_finished", lambda: False)():
+                return
+            cursor = reply[0]
+
+    def zrange(self, key: Any, start: Any, stop: Any, withscores: bool = False, **kwargs: Any) -> Any:
+        from glide_sync import RangeByIndex
+
+        rq = RangeByIndex(start, stop)
+        if withscores:
+            # GLIDE answers a {member: score} dict; redis-py answers a
+            # [(member, score), ...] sequence.
+            return list(self._client.zrange_withscores(key, rq).items())
+        return self._client.zrange(key, rq)
+
+    def hset(self, key: Any, field: Any, value: Any = None) -> Any:
+        if value is None and isinstance(field, dict):
+            return self._client.hset(key, field)
+        return self._client.hset(key, {field: value})
+
+    def hdel(self, key: Any, *fields: Any) -> Any:
+        return self._client.hdel(key, list(fields))
+
+    def zrem(self, key: Any, *members: Any) -> Any:
+        return self._client.zrem(key, list(members))
+
+    def srem(self, key: Any, *members: Any) -> Any:
+        return self._client.srem(key, list(members))
+
+    def zadd(self, key: Any, mapping: Any, **kwargs: Any) -> Any:
+        return self._client.zadd(key, mapping, **kwargs)
+
+    def pipeline(self, transaction: bool = False) -> _GlideCompatPipeline:
+        return _GlideCompatPipeline(self)
+
+
+class _GlideAsyncCompat:
+    """Async counterpart of :class:`_GlideSyncCompat`.
+
+    The wrapped glide async client is loop-bound; the session fixture created
+    it on the session loop and every async test runs on that same loop, so the
+    methods below can simply await the client's own coroutines.
+    """
+
+    is_async = True
+
+    def __init__(self, client: Any, is_cluster: bool = False) -> None:
+        self._client = client
+        self.is_cluster = is_cluster
+        self._cluster_cursor: Any = None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._client, name)
+
+    # glide-shaped contract passthroughs (used by the backend adapter)
+    def register_script(self, script: Any) -> Any:
+        import glide
+
+        script_obj = glide.Script(script)
+
+        async def _invoke(keys: Any = None, args: Any = None) -> Any:
+            return await self._client.invoke_script(
+                script_obj, keys=list(keys or []), args=_glide_encode_args(args or [])
+            )
+
+        return _invoke
+
+    def invoke_script(self, script: Any, keys: Any = None, args: Any = None) -> Any:
+        return self._client.invoke_script(script, keys=keys, args=args)
+
+    def scan(self, cursor: Any, match: Any = None, **kwargs: Any) -> Any:
+        if getattr(self, "is_cluster", False):
+            # GLIDE cluster scan takes a stateful cursor object; keep it here
+            # across calls and answer the [cursor, keys] reply shape.
+            from glide import ClusterScanCursor
+
+            if not isinstance(cursor, ClusterScanCursor):
+                cursor = ClusterScanCursor()
+            return self._client.scan(cursor, match=match)
+        return self._client.scan(cursor, match=match, **kwargs)
+
+    # redis-py-shaped conveniences
+    async def exists(self, *args: Any) -> int:
+        keys = list(args[0]) if len(args) == 1 and isinstance(args[0], (list, tuple)) else list(args)
+        return sum([await self._client.exists([k]) for k in keys])
+
+    async def delete(self, *args: Any) -> int:
+        keys = list(args[0]) if len(args) == 1 and isinstance(args[0], (list, tuple)) else list(args)
+        return await self._client.delete(keys)
+
+    async def unlink(self, *args: Any) -> int:
+        keys = list(args[0]) if len(args) == 1 and isinstance(args[0], (list, tuple)) else list(args)
+        return await self._client.unlink(keys)
+
+    async def scan_iter(self, *, match: Any = None) -> Any:
+        cursor: Any = b"0"
+        while True:
+            # Route through self.scan so cluster clients get their stateful
+            # cursor handling.
+            reply = await self.scan(cursor, match=match)
+            for key in reply[1]:
+                yield key
+            if reply[0] in (0, b"0", "0") or getattr(reply[0], "is_finished", lambda: False)():
+                return
+            cursor = reply[0]
+
+    async def zrange(self, key: Any, start: Any, stop: Any, withscores: bool = False, **kwargs: Any) -> Any:
+        import glide
+
+        rq = glide.RangeByIndex(start, stop)
+        if withscores:
+            return list((await self._client.zrange_withscores(key, rq)).items())
+        return await self._client.zrange(key, rq)
+
+    async def hset(self, key: Any, field: Any, value: Any = None) -> Any:
+        if value is None and isinstance(field, dict):
+            return await self._client.hset(key, field)
+        return await self._client.hset(key, {field: value})
+
+    async def hdel(self, key: Any, *fields: Any) -> Any:
+        return await self._client.hdel(key, list(fields))
+
+    async def zrem(self, key: Any, *members: Any) -> Any:
+        return await self._client.zrem(key, list(members))
+
+    async def srem(self, key: Any, *members: Any) -> Any:
+        return await self._client.srem(key, list(members))
+
+    async def zadd(self, key: Any, mapping: Any, **kwargs: Any) -> Any:
+        return await self._client.zadd(key, mapping, **kwargs)
+
+
+def _glide_encode_args(args: Any) -> list[Any]:
+    """Encode script ARGV entries like redis-py's encoder (ints via repr)."""
+    out: list[Any] = []
+    for arg in args:
+        if isinstance(arg, (str, bytes, bytearray, memoryview)):
+            out.append(arg)
+        elif isinstance(arg, (int, float)) and not isinstance(arg, bool):
+            out.append(repr(arg).encode())
+        else:
+            raise TypeError(f"Unsupported script argument type: {type(arg).__name__}")
+    return out
 
 
 def _load_family() -> dict[str, Any]:
@@ -154,11 +387,37 @@ def _load_family() -> dict[str, Any]:
         def cluster_nodes() -> list[tuple[str, int]]:
             return _nodes("GLIDE_CLUSTER_NODES")
 
+        # GLIDE 2.x requires creating clients through the ``create`` classmethods:
+        # a plain ``GlideClient(config)`` yields a hollow instance whose native
+        # pointer is NULL ("Invalid client pointer." on first command). The sync
+        # ``create`` is a plain classmethod; the async one is a coroutine, and
+        # glide async clients are loop-bound — they are created once on the
+        # session loop by ``aglide_create_async_clients`` (invoked by the
+        # conftest session fixture) and every async test runs on that loop.
+        _async_clients: dict[str, Any] = {}
+
+        def _require(key: str) -> Any:
+            try:
+                return _async_clients[key]
+            except KeyError:
+                raise RuntimeError(
+                    "glide async clients are created on the session loop by tests/conftest.py; "
+                    "async tests must run with loop_scope='session'"
+                ) from None
+
+        def _sync_config(lazy: bool = False) -> Any:
+            return glide_sync.GlideClientConfiguration(
+                addresses=[glide_sync.NodeAddress(host, port)], lazy_connect=lazy
+            )
+
+        def _async_config(lazy: bool = False) -> Any:
+            return glide.GlideClientConfiguration(addresses=[glide.NodeAddress(host, port)], lazy_connect=lazy)
+
         # GLIDE's client classes carry empty-bodied FFI-backed methods that mypy
         # treats as implicitly abstract (e.g. ``_cluster_scan``), so every direct
         # instantiation carries a targeted ``ignore[abstract]`` — the documented
         # way to consume a typed library with this artifact.
-        return {
+        family: dict[str, Any] = {
             "SyncClient": glide_sync.GlideClient,
             "AsyncClient": glide.GlideClient,
             "SyncClusterClient": glide_sync.GlideClusterClient,
@@ -170,59 +429,56 @@ def _load_family() -> dict[str, Any]:
             # Shared singletons: GLIDE has no pool and per-test clients would leak connections.
             "fresh_sync": lambda: singleton(
                 "sync",
-                lambda: glide_sync.GlideClient(  # type: ignore[abstract]
-                    config=glide_sync.GlideClientConfiguration(addresses=[glide_sync.NodeAddress(host, port)])
-                ),
+                lambda: _GlideSyncCompat(glide_sync.GlideClient.create(_sync_config())),  # type: ignore[abstract]
             ),
-            "fresh_async": lambda: singleton(
-                "async",
-                lambda: glide.GlideClient(  # type: ignore[abstract]
-                    config=glide.GlideClientConfiguration(addresses=[glide.NodeAddress(host, port)])
-                ),
-            ),
-            "bare_sync": lambda: glide_sync.GlideClient(  # type: ignore[abstract]
-                config=glide_sync.GlideClientConfiguration(
-                    addresses=[glide_sync.NodeAddress(host, port)], lazy_connect=True
-                )
-            ),
-            "bare_async": lambda: glide.GlideClient(  # type: ignore[abstract]
-                config=glide.GlideClientConfiguration(addresses=[glide.NodeAddress(host, port)], lazy_connect=True)
-            ),
+            "fresh_async": lambda: _require("async"),
+            "bare_sync": lambda: _GlideSyncCompat(glide_sync.GlideClient.create(_sync_config(lazy=True))),
+            # Hollow construction is fine for the pre-connect validation tests:
+            # real glide async clients are created via the ``create`` coroutine
+            # on the session loop (see aglide_create_async_clients).
+            "bare_async": lambda: glide.GlideClient(config=_async_config(lazy=True)),  # type: ignore[abstract]
             # GLIDE has no user-side pool: one process-wide client per shape.
             "sync_factory": lambda: singleton(
                 "sync",
-                lambda: glide_sync.GlideClient(  # type: ignore[abstract]
-                    config=glide_sync.GlideClientConfiguration(addresses=[glide_sync.NodeAddress(host, port)])
-                ),
+                lambda: _GlideSyncCompat(glide_sync.GlideClient.create(_sync_config())),  # type: ignore[abstract]
             ),
-            "async_factory": lambda: singleton(
-                "async",
-                lambda: glide.GlideClient(  # type: ignore[abstract]
-                    config=glide.GlideClientConfiguration(addresses=[glide.NodeAddress(host, port)])
-                ),
-            ),
+            "async_factory": lambda: _require("async"),
             "cluster_sync_factory": lambda: singleton(
                 "cluster-sync",
-                lambda: glide_sync.GlideClusterClient(
-                    config=glide_sync.GlideClusterClientConfiguration(
-                        addresses=[glide_sync.NodeAddress(h, p) for h, p in cluster_nodes()]
-                    )
+                lambda: _GlideSyncCompat(
+                    glide_sync.GlideClusterClient.create(
+                        glide_sync.GlideClusterClientConfiguration(
+                            addresses=[glide_sync.NodeAddress(h, p) for h, p in cluster_nodes()]
+                        )
+                    ),
+                    is_cluster=True,
                 ),
             ),
-            "cluster_async_factory": lambda: singleton(
-                "cluster-async",
-                lambda: glide.GlideClusterClient(
-                    config=glide.GlideClusterClientConfiguration(
-                        addresses=[glide.NodeAddress(h, p) for h, p in cluster_nodes()]
-                    )
-                ),
-            ),
-            "make_async_cluster_client_factory": lambda nodes: (
-                lambda: glide.GlideClusterClient(
-                    config=glide.GlideClusterClientConfiguration(addresses=[glide.NodeAddress(h, p) for h, p in nodes])
-                )
-            ),
+            "cluster_async_factory": lambda: _require("cluster_async"),
+            "make_async_cluster_client_factory": lambda nodes: lambda: _require("cluster_async"),
         }
+
+        async def aglide_create_async_clients() -> None:
+            """Create the glide async clients on the running (session) loop.
+
+            Invoked by tests/conftest.py's session fixture; every async test
+            runs on that same loop, matching glide's loop affinity.
+            """
+            _async_clients["async"] = _GlideAsyncCompat(await glide.GlideClient.create(_async_config()))
+            # Mirror the other families: cluster clients only when cluster
+            # nodes are configured; the cluster test groups skip otherwise.
+            if cluster_nodes():
+                _async_clients["cluster_async"] = _GlideAsyncCompat(
+                    await glide.GlideClusterClient.create(
+                        glide.GlideClusterClientConfiguration(
+                            addresses=[glide.NodeAddress(h, p) for h, p in cluster_nodes()]
+                        )
+                    ),
+                    is_cluster=True,
+                )
+
+        family["aglide_create_async_clients"] = aglide_create_async_clients
+        return family
 
     if backend == "redis":
         return _redis_family()
@@ -406,8 +662,10 @@ def _unavailable_factory(*_args: Any, **_kwargs: Any) -> Any:
 fresh_sync_client: Callable[[], Any] = _FAMILY.get("fresh_sync", _unavailable_factory)
 """A client not shared with the cache dicts, for tests that inspect raw keys."""
 
-fresh_async_client: Callable[[], Any] = _FAMILY.get("fresh_async", _unavailable_factory)
-"""Async counterpart of :func:`fresh_sync_client`."""
+aglide_create_async_clients: Callable[[], Coroutine[Any, Any, None]] = _FAMILY.get(
+    "aglide_create_async_clients", _unavailable_factory
+)
+"""Create the glide async clients on the running loop (no-op for other families)."""
 
 bare_sync_client: Callable[[], Any] = _FAMILY.get("bare_sync", _unavailable_factory)
 """A bare sync client of the family under test, for pre-connect validation tests."""

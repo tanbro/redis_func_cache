@@ -14,6 +14,9 @@ fi
 
 if ! brew list valkey >/dev/null 2>&1; then
     brew update || true
+    # valkey and redis install conflicting redis-* binaries; unlink redis first.
+    # The redis *service* keeps running off its own keg path.
+    brew unlink redis || true
     brew install valkey
 else
     echo "valkey already installed via Homebrew"

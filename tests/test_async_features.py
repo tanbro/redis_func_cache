@@ -21,7 +21,7 @@ from ._mocks import patch_object
 TTL_VALUES = [2, 3, 5]
 
 
-@pytest_asyncio.fixture(autouse=True)
+@pytest_asyncio.fixture(autouse=True, loop_scope="session")
 async def clean_async_caches():
     """自动清理异步缓存的夹具，在每个测试前后运行。"""
     coros = (cache.apurge() for cache in ASYNC_CACHES.values())
@@ -34,7 +34,7 @@ async def clean_async_caches():
         pass
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_cache_ttl():
     """异步镜像 test_cache_ttl：各 TTL 独立过期，过期后触发重算。"""
     decorated = {}
@@ -75,7 +75,7 @@ async def test_async_cache_ttl():
                 mock_put.assert_called_once()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("policy", [lru_policy, rr_policy], ids=["lru", "rr"])
 async def test_async_update_ttl_true(policy):
     """update_ttl=True（默认）：命中刷新 TTL，超过初始 TTL 仍命中。"""
@@ -102,7 +102,7 @@ async def test_async_update_ttl_true(policy):
     await cache.apurge()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("policy", [lru_policy, rr_policy], ids=["lru", "rr"])
 async def test_async_update_ttl_false(policy):
     """update_ttl=False：命中不刷新 TTL，超过初始 TTL 后触发重算。"""
@@ -129,7 +129,7 @@ async def test_async_update_ttl_false(policy):
     await cache.apurge()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_miss_does_not_slide_ttl():
     """异步镜像 test_miss_does_not_slide_ttl：miss 不滑动结构 TTL，只有命中刷新。"""
     cache = RedisFuncCache(
@@ -161,7 +161,7 @@ async def test_async_miss_does_not_slide_ttl():
     await cache.apurge()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("cache_name,cache", list(ASYNC_CACHES.items()))
 async def test_async_excludes(cache_name, cache):
     """异步镜像 test_excludes：excludes 排除的关键字参数不参与哈希。"""
@@ -176,7 +176,7 @@ async def test_async_excludes(cache_name, cache):
         mock_put.assert_not_called()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("cache_name,cache", list(ASYNC_CACHES.items()))
 async def test_async_excludes_combined(cache_name, cache):
     """异步镜像：excludes 与 excludes_positional 组合。"""
@@ -200,7 +200,7 @@ class Vertex:
         return isinstance(other, Vertex) and other.value == self.value
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_pickle_serializer_pair():
     """异步镜像 test_pickle：(dumps, loads) 对经 aget/aput 的往返。"""
     cache = RedisFuncCache(uuid4().hex, lru_policy, factory=async_redis_pool_factory, maxsize=8)
@@ -218,7 +218,7 @@ async def test_async_pickle_serializer_pair():
         mock_put.assert_not_called()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_named_serializer_override():
     """装饰器 serializer= 覆盖（msgpack）在异步路径生效。"""
     cache = RedisFuncCache(uuid4().hex, lru_policy, factory=async_redis_pool_factory, maxsize=8)

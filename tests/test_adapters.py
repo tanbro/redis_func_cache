@@ -129,13 +129,17 @@ def test_valkey_backend_passthrough_calls():
 
 @pytest.mark.skipif(not has_glide, reason="glide extra is not installed")
 def test_glide_family_resolves_to_its_own_backend():
+    import asyncio
+
     from glide import GlideClient
     from glide_sync import GlideClient as SyncGlideClient
 
     from redis_func_cache.adapters._glide import AsyncGlideBackend, GlideBackend
 
-    sync_client = SyncGlideClient(config=_glide_sync_config(lazy=True))
-    async_client = GlideClient(config=_glide_async_config(lazy=True))
+    # GLIDE 2.x requires the ``create`` classmethods: a plain constructor call
+    # yields a hollow instance (NULL native pointer).
+    sync_client = SyncGlideClient.create(_glide_sync_config(lazy=True))
+    async_client = asyncio.run(GlideClient.create(_glide_async_config(lazy=True)))
     sync_backend = resolve(sync_client)
     async_backend = resolve(async_client)
     assert type(sync_backend) is GlideBackend
@@ -143,6 +147,10 @@ def test_glide_family_resolves_to_its_own_backend():
     assert type(async_backend) is AsyncGlideBackend
     assert async_backend.is_async is True
     assert resolve(sync_client) is sync_backend
+    sync_client.close()
+    closed = async_client.close()
+    if asyncio.iscoroutine(closed):
+        asyncio.run(closed)
 
 
 @pytest.mark.skipif(not has_glide, reason="glide extra is not installed")
@@ -157,7 +165,8 @@ def test_glide_backend_shape_adaptation():
     script = backend.register_script("return 1")
     script(keys=("k",), args=(1,))
     called_script, called_kwargs = client.invoke_script.call_args.args[0], client.invoke_script.call_args.kwargs
-    assert called_kwargs == {"keys": ["k"], "args": [1]}
+    # int ARGV entries are encoded the way redis-py's encoder does
+    assert called_kwargs == {"keys": ["k"], "args": [b"1"]}
     assert called_script is not None
     backend.delete("k1", "k2")
     client.delete.assert_called_once_with(["k1", "k2"])

@@ -12,7 +12,7 @@ def _echo(x):
     return x
 
 
-@pytest_asyncio.fixture(autouse=True)
+@pytest_asyncio.fixture(autouse=True, loop_scope="session")
 async def clean_async_caches():
     """自动清理异步缓存的夹具，在每个测试前后运行。"""
     # 测试前清理
@@ -32,7 +32,7 @@ async def clean_async_caches():
         pass
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_staticmethod_descriptor():
     cache = ASYNC_CACHES["lru"]
 
@@ -52,7 +52,7 @@ async def test_async_staticmethod_descriptor():
         assert await Example().echo(2) == 2
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_classmethod_decorator_order():
     cache = ASYNC_CACHES["lru"]
 
@@ -71,8 +71,12 @@ async def test_async_classmethod_decorator_order():
         assert await Example().echo(2) == 2
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_simple():
+    import asyncio as _aio
+
+    print("TEST loop:", id(_aio.get_running_loop()))
+    print("TEST started")
     for cache in ASYNC_CACHES.values():
 
         @cache
@@ -88,7 +92,7 @@ async def test_async_simple():
         assert cache.maxsize == await cache.aget_size()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_multi_simple():
     for cache in ASYNC_MULTI_CACHES.values():
 
@@ -110,7 +114,7 @@ async def test_async_multi_simple():
             assert i == await echo2(i)
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_multi_missing():
     for cache in ASYNC_MULTI_CACHES.values():
 
@@ -149,7 +153,7 @@ def test_async_for_sync_type_error():
             fn(1)
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_sync_for_async_type_error():
     for cache in CACHES.values():
 

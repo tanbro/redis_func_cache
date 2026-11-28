@@ -114,7 +114,7 @@ def cache():
     c.purge()
 
 
-@pytest_asyncio.fixture
+@pytest_asyncio.fixture(loop_scope="session")
 async def async_cache():
     c = _make_async_cache()
     yield c
@@ -352,7 +352,7 @@ def test_before_serialize_bad_shape_propagates():
     c.purge()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_handler_full_cycle(async_cache: RedisFuncCache):
     """Async handler with all four async methods works end to end.
 
@@ -391,7 +391,7 @@ async def test_async_handler_full_cycle(async_cache: RedisFuncCache):
     await c.apurge()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_before_deserialize_handled_true(async_cache: RedisFuncCache):
     """Async before_deserialize handled=True returns final value, skips after_deserialize."""
     handler = AsyncRecordingHandler(results={"before_deserialize": (True, {"final": True})})
@@ -409,7 +409,7 @@ async def test_async_before_deserialize_handled_true(async_cache: RedisFuncCache
     await c.apurge()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_unsupported_boundary_raises_not_implemented(async_cache: RedisFuncCache):
     """A handler raising NotImplementedError propagates unchanged — no library error handling for handler failures."""
 
@@ -429,7 +429,7 @@ async def test_async_unsupported_boundary_raises_not_implemented(async_cache: Re
     await c.apurge()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_after_deserialize_returns_value_not_tuple(async_cache: RedisFuncCache):
     """Regression: async after_deserialize must return the value, not (handled, value)."""
     handler = AsyncRecordingHandler(results={"after_deserialize": "just-a-string"})
@@ -447,7 +447,7 @@ async def test_async_after_deserialize_returns_value_not_tuple(async_cache: Redi
     await c.apurge()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_after_serialize_returns_bytes_not_tuple(async_cache: RedisFuncCache):
     """Regression: async after_serialize must return bytes, not (handled, bytes)."""
     handler = AsyncRecordingHandler(results={"after_serialize": b"raw-bytes"})
@@ -467,7 +467,7 @@ async def test_async_after_serialize_returns_bytes_not_tuple(async_cache: RedisF
     await c.apurge()
 
 
-@pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.asyncio(loop_scope="session")
 async def test_async_before_serialize_bad_shape_propagates(async_cache: RedisFuncCache):
     """A malformed async before-boundary return value surfaces the natural unpack error."""
     handler = AsyncRecordingHandler(results={"before_serialize": 42})
