@@ -152,6 +152,10 @@ def _load_family() -> dict[str, Any]:
         def cluster_nodes() -> list[tuple[str, int]]:
             return _nodes("GLIDE_CLUSTER_NODES")
 
+        # GLIDE's client classes carry empty-bodied FFI-backed methods that mypy
+        # treats as implicitly abstract (e.g. ``_cluster_scan``), so every direct
+        # instantiation carries a targeted ``ignore[abstract]`` — the documented
+        # way to consume a typed library with this artifact.
         return {
             "SyncClient": glide_sync.GlideClient,
             "AsyncClient": glide.GlideClient,
@@ -161,24 +165,24 @@ def _load_family() -> dict[str, Any]:
             "AsyncConnectionPool": None,
             "SERVER_URL": url,
             "SERVER_CLUSTER_NODES": getenv("GLIDE_CLUSTER_NODES") or None,
-            "bare_sync": lambda: glide_sync.GlideClient(
+            "bare_sync": lambda: glide_sync.GlideClient(  # type: ignore[abstract]
                 config=glide_sync.GlideClientConfiguration(
                     addresses=[glide_sync.NodeAddress(host, port)], lazy_connect=True
                 )
             ),
-            "bare_async": lambda: glide.GlideClient(
+            "bare_async": lambda: glide.GlideClient(  # type: ignore[abstract]
                 config=glide.GlideClientConfiguration(addresses=[glide.NodeAddress(host, port)], lazy_connect=True)
             ),
             # GLIDE has no user-side pool: one process-wide client per shape.
             "sync_factory": lambda: singleton(
                 "sync",
-                lambda: glide_sync.GlideClient(
+                lambda: glide_sync.GlideClient(  # type: ignore[abstract]
                     config=glide_sync.GlideClientConfiguration(addresses=[glide_sync.NodeAddress(host, port)])
                 ),
             ),
             "async_factory": lambda: singleton(
                 "async",
-                lambda: glide.GlideClient(
+                lambda: glide.GlideClient(  # type: ignore[abstract]
                     config=glide.GlideClientConfiguration(addresses=[glide.NodeAddress(host, port)])
                 ),
             ),
