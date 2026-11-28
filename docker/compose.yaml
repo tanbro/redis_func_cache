@@ -2,6 +2,7 @@ name: redis_func_cache
 
 include:
   - redis.compose.yaml
+  - valkey.compose.yaml
 
 services:
   unittest:
@@ -11,6 +12,10 @@ services:
       redis-standalone:
         condition: service_healthy
       redis-cluster-creator:
+        condition: service_healthy
+      valkey-standalone:
+        condition: service_healthy
+      valkey-cluster-creator:
         condition: service_healthy
     volumes:
       - type: bind
@@ -24,6 +29,8 @@ services:
       PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.cloud.tencent.com/pypi/simple}
       REDIS_URL: ${REDIS_URL:-redis://127.0.0.1:6379}
       REDIS_CLUSTER_NODES: ${REDIS_CLUSTER_NODES:-127.0.0.1:6380 127.0.0.1:6381 127.0.0.1:6382}
+      VALKEY_URL: ${VALKEY_URL:-redis://127.0.0.1:6390}
+      VALKEY_CLUSTER_NODES: ${VALKEY_CLUSTER_NODES:-127.0.0.1:6391 127.0.0.1:6392 127.0.0.1:6393}
     entrypoint: bash
     command:
       - tests/run.sh

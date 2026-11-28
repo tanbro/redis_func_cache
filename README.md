@@ -84,11 +84,17 @@ Here is an example showing how the _LRU_ cache's eviction policy works (maximum 
 
 ## Install
 
+Install with exactly one client-library extra — the client your application already uses:
+
 ```bash
-pip install redis_func_cache[hiredis]
+pip install "redis_func_cache[redis]"    # redis-py — Redis servers, and Valkey servers via RESP
+pip install "redis_func_cache[valkey]"   # valkey-py — Valkey-native deployments
+pip install "redis_func_cache[glide]"    # valkey-glide — GLIDE-backed deployments (macOS/Linux)
 ```
 
 [hiredis](https://github.com/redis/hiredis) is a strongly recommended optional extra that can significantly improve performance; [Pygments](https://pygments.org/) is another — if installed, it shrinks the Lua scripts sent to the [Redis][] server. For other installation methods (from source, from GitHub) see [CONTRIBUTING.md](https://github.com/tanbro/redis_func_cache/blob/main/CONTRIBUTING.md#development-setup).
+
+The supported client libraries, their server-version requirements and how the library wraps them are described in [Client Libraries](docs/usage/client-libraries.md).
 
 ## Concurrency and atomicity
 

@@ -114,16 +114,47 @@ jobs:
           --health-retries 5
         ports:
           - 6379:6379
+      valkey-standalone:
+        image: valkey/valkey:9
+        options: >-
+          --health-cmd "valkey-cli ping | grep PONG"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6390:6379
 
     steps:
       - uses: actions/checkout@v7
 
-      - name: Run shared test steps (Linux matrix)
+      # Each client family runs the FULL suite against its own server — this is
+      # the empirical guarantee behind the backend contract (no assumed
+      # redis-py/valkey-py isomorphism). Cluster groups stay out of CI
+      # (docker compose covers them locally).
+      - name: Run shared test steps (Linux matrix, redis backend)
         uses: ./.github/actions/run-tests
         with:
           python-version: ${{ matrix.python-version }}
+          test-backend: redis
           upload-codecov: "true"
           codecov-token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Run shared test steps (Linux matrix, valkey backend)
+        uses: ./.github/actions/run-tests
+        with:
+          python-version: ${{ matrix.python-version }}
+          test-backend: valkey
+          server-url: redis://127.0.0.1:6390
+
+      # The glide extra carries environment markers (no wheels for Python
+      # >= 3.15 or Windows): on such legs the session skips itself via
+      # tests/conftest.py, so this step is safe across the whole matrix.
+      - name: Run shared test steps (Linux matrix, glide backend)
+        uses: ./.github/actions/run-tests
+        with:
+          python-version: ${{ matrix.python-version }}
+          test-backend: glide
+          server-url: redis://127.0.0.1:6390
 
   unittest-macos:
     runs-on: macos-latest
@@ -139,9 +170,28 @@ jobs:
           # The script should handle an external REDIS_HOST if set.
           bash .github/scripts/install_start_redis-macos.bash
 
-      - name: Run shared test steps (macOS)
+      - name: Install & start Valkey on macOS (Homebrew, port 6390)
+        shell: bash
+        run: bash .github/scripts/install_start_valkey-macos.bash
+
+      - name: Run shared test steps (macOS, redis backend)
         uses: ./.github/actions/run-tests
         with:
+          test-backend: redis
+          upload-codecov: "false"
+
+      - name: Run shared test steps (macOS, valkey backend)
+        uses: ./.github/actions/run-tests
+        with:
+          test-backend: valkey
+          server-url: redis://127.0.0.1:6390
+          upload-codecov: "false"
+
+      - name: Run shared test steps (macOS, glide backend)
+        uses: ./.github/actions/run-tests
+        with:
+          test-backend: glide
+          server-url: redis://127.0.0.1:6390
           upload-codecov: "false"
 
   # Windows CI job removed per repository decision (Windows CI is disabled)

@@ -62,19 +62,20 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
-from redis.commands.core import AsyncScript, Script
-from redis.typing import EncodedT
-
-from ..scripts import Scripts, build_get_args, build_put_args
-
-if TYPE_CHECKING:  # pragma: no cover
-    from redis.typing import EncodableT, KeyT
-
 from ..hashing import Hasher
 from ..keying import Keying
+from ..scripts import Scripts, build_get_args, build_put_args
+from ..typing import AsyncCacheScriptProto, CacheScriptProto, EncodedT
 
 if TYPE_CHECKING:  # pragma: no cover
-    from ..typing import HashValueT, KeyNameT, RedisAsyncClientT, RedisClientT, RedisSyncClientT
+    from ..typing import (
+        AsyncBackendProto,
+        EncodableT,
+        HashValueT,
+        KeyNameT,
+        KeyT,
+        SyncBackendProto,
+    )
 
 __all__ = ("Policy",)
 
@@ -89,17 +90,18 @@ class Policy:
         enumerates key names, supplied by :class:`RedisFuncCache` at each call.
         Preset policy instances are therefore safe to share across caches.
 
-    .. admonition:: Redis client lifecycle contract
+    .. admonition:: Backend lifecycle contract
 
-        Every method that talks to Redis takes the client as an explicit
-        ``redis_client`` argument — supplied by :class:`RedisFuncCache`, which
-        obtains it from the user's ``redis_client`` or ``factory``. Policy code
-        must **never** obtain a client itself and must **never** store a client
-        on the instance: with a ``factory``, clients are per-operation and must
-        not outlive the call. The only cacheable artifacts are
-        client-independent ones (script *text*, key names). Registered script
-        objects are cached inside :attr:`scripts`, keyed weakly by client, so
-        they never outlive the client they were registered against.
+        Every method that talks to Redis takes the backend as an explicit
+        ``backend`` argument — supplied by :class:`RedisFuncCache`, which
+        resolves it from the user's ``redis_client`` or ``factory``. Policy
+        code must **never** obtain a backend itself and must **never** store
+        a backend on the instance: with a ``factory``, clients are
+        per-operation and must not outlive the call. The only cacheable
+        artifacts are client-independent ones (script *text*, key names).
+        Registered script objects are cached inside :attr:`scripts`, keyed
+        weakly by backend, so they never outlive the backend they were
+        registered against.
 
     .. versionadded:: 1.0
         Composed of a :class:`~redis_func_cache.keying.Keying`, a :class:`~redis_func_cache.hashing.Hasher`
@@ -189,7 +191,7 @@ class Policy:
         return self.keying.calc_key_pair(prefix, name, fn, args, kwds)
 
     def iterate_key_pairs(
-        self, redis_client: RedisSyncClientT, prefix: str, name: str
+        self, backend: SyncBackendProto, prefix: str, name: str
     ) -> Iterator[tuple[KeyNameT, KeyNameT]]:
         """Iterate over the (index key, value key) pairs owned by this policy.
 
@@ -200,7 +202,7 @@ class Policy:
         :meth:`Keying.iterate_key_pairs <redis_func_cache.keying.Keying.iterate_key_pairs>`.
 
         Args:
-            redis_client: A synchronous redis client obtained from the bound cache.
+            backend: The synchronous backend resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
 
@@ -208,12 +210,12 @@ class Policy:
             Iterator of (index key, value key) pairs.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        return self.keying.iterate_key_pairs(redis_client, prefix, name)
+        return self.keying.iterate_key_pairs(backend, prefix, name)
 
     def aiterate_key_pairs(
-        self, redis_client: RedisAsyncClientT, prefix: str, name: str
+        self, backend: AsyncBackendProto, prefix: str, name: str
     ) -> AsyncIterator[tuple[KeyNameT, KeyNameT]]:
         """Async version of :meth:`iterate_key_pairs`.
 
@@ -221,7 +223,7 @@ class Policy:
         ``async for`` over it without awaiting first.
 
         Args:
-            redis_client: An asynchronous redis client obtained from the bound cache.
+            backend: The asynchronous backend resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
 
@@ -229,15 +231,15 @@ class Policy:
             Async iterator of (index key, value key) pairs.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        return self.keying.aiterate_key_pairs(redis_client, prefix, name)
+        return self.keying.aiterate_key_pairs(backend, prefix, name)
 
-    def purge_all_pairs(self, redis_client: RedisSyncClientT, prefix: str, name: str, batch_size: int = 500) -> int:
+    def purge_all_pairs(self, backend: SyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
         """Purge the cache synchronously. Delegates to :attr:`keying`.
 
         Args:
-            redis_client: A synchronous redis client obtained from the bound cache.
+            backend: The synchronous backend resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of keys per deletion command.
@@ -246,17 +248,15 @@ class Policy:
             Number of keys deleted.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        return self.keying.purge_all_pairs(redis_client, prefix, name, batch_size)
+        return self.keying.purge_all_pairs(backend, prefix, name, batch_size)
 
-    async def apurge_all_pairs(
-        self, redis_client: RedisAsyncClientT, prefix: str, name: str, batch_size: int = 500
-    ) -> int:
+    async def apurge_all_pairs(self, backend: AsyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
         """Async version of :meth:`purge_all_pairs`.
 
         Args:
-            redis_client: An asynchronous redis client obtained from the bound cache.
+            backend: The asynchronous backend resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of keys per deletion command.
@@ -265,11 +265,11 @@ class Policy:
             Number of keys deleted.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        return await self.keying.apurge_all_pairs(redis_client, prefix, name, batch_size)
+        return await self.keying.apurge_all_pairs(backend, prefix, name, batch_size)
 
-    def purge_one_pair(self, redis_client: RedisSyncClientT, index_key: KeyNameT, value_key: KeyNameT) -> int:
+    def purge_one_pair(self, backend: SyncBackendProto, index_key: KeyNameT, value_key: KeyNameT) -> int:
         """Delete one (index, value) key pair outright.
 
         The granularity counterpart of :meth:`vacuum_one_pair`: where vacuum
@@ -280,7 +280,7 @@ class Policy:
         span several pairs; the caller knows exactly which one is deleted).
 
         Args:
-            redis_client: A synchronous redis client obtained from the bound cache.
+            backend: The synchronous backend resolved from the bound cache's client.
             index_key: The index key (ZSET, or SET for the RR family).
             value_key: The value key (HASH).
 
@@ -289,13 +289,13 @@ class Policy:
 
         .. versionadded:: 1.0
         """
-        return redis_client.unlink(index_key, value_key)
+        return backend.unlink(index_key, value_key)
 
-    async def apurge_one_pair(self, redis_client: RedisAsyncClientT, index_key: KeyNameT, value_key: KeyNameT) -> int:
+    async def apurge_one_pair(self, backend: AsyncBackendProto, index_key: KeyNameT, value_key: KeyNameT) -> int:
         """Async version of :meth:`purge_one_pair`.
 
         Args:
-            redis_client: An asynchronous redis client obtained from the bound cache.
+            backend: The asynchronous backend resolved from the bound cache's client.
             index_key: The index key (ZSET, or SET for the RR family).
             value_key: The value key (HASH).
 
@@ -304,21 +304,21 @@ class Policy:
 
         .. versionadded:: 1.0
         """
-        return await redis_client.unlink(index_key, value_key)
+        return await backend.unlink(index_key, value_key)
 
-    def _fetch_index_size(self, redis_client: RedisSyncClientT, index_key: KeyNameT) -> int:
+    def _fetch_index_size(self, backend: SyncBackendProto, index_key: KeyNameT) -> int:
         """Cardinality of one index structure — ``ZCARD``, or ``SCARD`` for the RR family."""
         if self.scripts.index_structure == "set":
-            return redis_client.scard(index_key)
-        return redis_client.zcard(index_key)
+            return backend.scard(index_key)
+        return backend.zcard(index_key)
 
-    async def _afetch_index_size(self, redis_client: RedisAsyncClientT, index_key: KeyNameT) -> int:
+    async def _afetch_index_size(self, backend: AsyncBackendProto, index_key: KeyNameT) -> int:
         """Async version of :meth:`_fetch_index_size`."""
         if self.scripts.index_structure == "set":
-            return await redis_client.scard(index_key)
-        return await redis_client.zcard(index_key)
+            return await backend.scard(index_key)
+        return await backend.zcard(index_key)
 
-    def get_size(self, redis_client: RedisSyncClientT, prefix: str, name: str) -> int:
+    def get_size(self, backend: SyncBackendProto, prefix: str, name: str) -> int:
         """Get the number of items in the cache synchronously.
 
         Reports the sum of the index structure cardinalities (``ZCARD``, or
@@ -332,7 +332,7 @@ class Policy:
         twice the entry count — neither number is the live-value count.
 
         Args:
-            redis_client: A synchronous redis client obtained from the bound cache.
+            backend: The synchronous backend resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
 
@@ -340,18 +340,18 @@ class Policy:
             Number of items in the cache.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         return sum(
-            self._fetch_index_size(redis_client, index_key)
-            for index_key, _ in self.keying.iterate_key_pairs(redis_client, prefix, name)
+            self._fetch_index_size(backend, index_key)
+            for index_key, _ in self.keying.iterate_key_pairs(backend, prefix, name)
         )
 
-    async def aget_size(self, redis_client: RedisAsyncClientT, prefix: str, name: str) -> int:
+    async def aget_size(self, backend: AsyncBackendProto, prefix: str, name: str) -> int:
         """Async version of :meth:`get_size`; see it for the size semantics.
 
         Args:
-            redis_client: An asynchronous redis client obtained from the bound cache.
+            backend: The asynchronous backend resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
 
@@ -359,11 +359,11 @@ class Policy:
             Number of items in the cache.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         total = 0
-        async for index_key, _ in self.keying.aiterate_key_pairs(redis_client, prefix, name):
-            total += await self._afetch_index_size(redis_client, index_key)
+        async for index_key, _ in self.keying.aiterate_key_pairs(backend, prefix, name):
+            total += await self._afetch_index_size(backend, index_key)
         return total
 
     # --- entry-level IO: script invocation and per-pair maintenance ---------
@@ -400,7 +400,7 @@ class Policy:
 
     def get(
         self,
-        redis_client: RedisClientT,
+        backend: SyncBackendProto,
         prefix: str,
         name: str,
         fn: Callable | None = None,
@@ -419,7 +419,7 @@ class Policy:
         :func:`~redis_func_cache.scripts.build_get_args`.
 
         Args:
-            redis_client: A synchronous redis client obtained from the bound cache.
+            backend: The synchronous backend resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             fn: The function being cached.
@@ -437,17 +437,17 @@ class Policy:
             The serialized hit value, or :data:`None` on a miss.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         if located is None:
             located = self.locate(prefix, name, fn, args, kwds)
         keys, hash_value = located
-        get_script, _ = self.scripts.register_scripts(redis_client)
+        get_script, _ = self.scripts.register_scripts(backend)
         return cast(EncodedT | None, get_script(keys=keys, args=build_get_args(update_ttl, ttl, hash_value, options)))
 
     async def aget(
         self,
-        redis_client: RedisClientT,
+        backend: AsyncBackendProto,
         prefix: str,
         name: str,
         fn: Callable | None = None,
@@ -462,19 +462,19 @@ class Policy:
         """Async version of :meth:`get`; see it for the semantics of ``located``.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         if located is None:
             located = self.locate(prefix, name, fn, args, kwds)
         keys, hash_value = located
-        get_script, _ = self.scripts.register_scripts(redis_client)
+        get_script, _ = self.scripts.register_scripts(backend)
         return cast(
             EncodedT | None, await get_script(keys=keys, args=build_get_args(update_ttl, ttl, hash_value, options))
         )
 
     def put(
         self,
-        redis_client: RedisClientT,
+        backend: SyncBackendProto,
         prefix: str,
         name: str,
         fn: Callable | None = None,
@@ -498,7 +498,7 @@ class Policy:
         JSON goes last — the Lua scripts rely on that fixed layout.
 
         Args:
-            redis_client: A synchronous redis client obtained from the bound cache.
+            backend: The synchronous backend resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             fn: The function being cached.
@@ -518,13 +518,13 @@ class Policy:
                 :meth:`Scripts.calc_ext_args`.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         if located is None:
             located = self.locate(prefix, name, fn, args, kwds)
         keys, hash_value = located
         ext_args = self.scripts.calc_ext_args(fn, args, kwds, options=options)
-        _, put_script = self.scripts.register_scripts(redis_client)
+        _, put_script = self.scripts.register_scripts(backend)
         put_script(
             keys=keys,
             args=build_put_args(maxsize, update_ttl, ttl, hash_value, value, field_ttl, ext_args, options),
@@ -532,7 +532,7 @@ class Policy:
 
     async def aput(
         self,
-        redis_client: RedisClientT,
+        backend: AsyncBackendProto,
         prefix: str,
         name: str,
         fn: Callable | None = None,
@@ -550,13 +550,13 @@ class Policy:
         """Async version of :meth:`put`; see it for the semantics of ``located``.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         if located is None:
             located = self.locate(prefix, name, fn, args, kwds)
         keys, hash_value = located
         ext_args = self.scripts.calc_ext_args(fn, args, kwds, options=options)
-        _, put_script = self.scripts.register_scripts(redis_client)
+        _, put_script = self.scripts.register_scripts(backend)
         await put_script(
             keys=keys,
             args=build_put_args(maxsize, update_ttl, ttl, hash_value, value, field_ttl, ext_args, options),
@@ -565,14 +565,14 @@ class Policy:
     # --- maintenance --------------------------------------------------------
 
     def vacuum_one_pair(
-        self, redis_client: RedisSyncClientT, index_key: KeyNameT, value_key: KeyNameT, batch_size: int
+        self, backend: SyncBackendProto, index_key: KeyNameT, value_key: KeyNameT, batch_size: int
     ) -> int:
         """Vacuum one (index, value) key pair; see :meth:`vacuum_all_pairs` for the semantics.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        script = cast(Script, self.scripts.register_vacuum_script(redis_client))
+        script = cast(CacheScriptProto, self.scripts.register_vacuum_script(backend))
         removed = 0
         cursor: int | str | bytes = 0
         while True:
@@ -581,7 +581,7 @@ class Policy:
             if cursor in (0, b"0", "0"):
                 return removed
 
-    def vacuum_all_pairs(self, redis_client: RedisSyncClientT, prefix: str, name: str, batch_size: int = 500) -> int:
+    def vacuum_all_pairs(self, backend: SyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
         """Remove index members whose hash fields have expired ("ghost" entries).
 
         Ghost entries appear when a per-field TTL expires a hash field while the
@@ -591,7 +591,7 @@ class Policy:
         to zero.
 
         Args:
-            redis_client: A synchronous redis client obtained from the bound cache.
+            backend: The synchronous backend resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of members to fetch per scan step.
@@ -600,22 +600,22 @@ class Policy:
             The number of ghost entries removed.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         return sum(
-            self.vacuum_one_pair(redis_client, index_key, value_key, batch_size)
-            for index_key, value_key in self.iterate_key_pairs(redis_client, prefix, name)
+            self.vacuum_one_pair(backend, index_key, value_key, batch_size)
+            for index_key, value_key in self.iterate_key_pairs(backend, prefix, name)
         )
 
     async def avacuum_one_pair(
-        self, redis_client: RedisAsyncClientT, index_key: KeyNameT, value_key: KeyNameT, batch_size: int
+        self, backend: AsyncBackendProto, index_key: KeyNameT, value_key: KeyNameT, batch_size: int
     ) -> int:
         """Async version of :meth:`vacuum_one_pair`.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        script = cast(AsyncScript, self.scripts.register_vacuum_script(redis_client))
+        script = cast(AsyncCacheScriptProto, self.scripts.register_vacuum_script(backend))
         removed = 0
         cursor: int | str | bytes = 0
         while True:
@@ -624,13 +624,11 @@ class Policy:
             if cursor in (0, b"0", "0"):
                 return removed
 
-    async def avacuum_all_pairs(
-        self, redis_client: RedisAsyncClientT, prefix: str, name: str, batch_size: int = 500
-    ) -> int:
+    async def avacuum_all_pairs(self, backend: AsyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
         """Async version of :meth:`vacuum_all_pairs`.
 
         Args:
-            redis_client: An asynchronous redis client obtained from the bound cache.
+            backend: The asynchronous backend resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of members to fetch per scan step.
@@ -639,9 +637,9 @@ class Policy:
             The number of ghost entries removed.
 
         .. versionchanged:: 1.0
-            Takes ``redis_client``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         removed = 0
-        async for index_key, value_key in self.aiterate_key_pairs(redis_client, prefix, name):
-            removed += await self.avacuum_one_pair(redis_client, index_key, value_key, batch_size)
+        async for index_key, value_key in self.aiterate_key_pairs(backend, prefix, name):
+            removed += await self.avacuum_one_pair(backend, index_key, value_key, batch_size)
         return removed

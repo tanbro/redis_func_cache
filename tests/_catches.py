@@ -1,18 +1,38 @@
+"""Test client factories: the single place a client family is named.
+
+Backend selection — ``FUNC_CACHE_TEST_BACKEND`` (default ``"redis"``):
+
+- ``redis``:  redis-py clients against ``REDIS_URL`` / ``REDIS_CLUSTER_NODES``
+- ``valkey``: valkey-py clients against ``VALKEY_URL`` / ``VALKEY_CLUSTER_NODES``
+- ``glide``:  valkey-glide clients against ``GLIDE_URL`` / ``GLIDE_CLUSTER_NODES``
+
+The whole suite runs once per backend, against that family's server: this is
+the mechanism that *verifies* each client family against the backend contract
+instead of assuming redis-py/valkey-py isomorphism. The cache dicts
+(``CACHES``, ``CLUSTER_CACHES``, ...) keep their names across backends so the
+test files stay client-agnostic; the historical aliases (``REDIS_URL``,
+``REDIS_FACTORY``, ``redis_factory``, ...) name the *family under test* and
+are kept so existing test files did not need renaming.
+
+Each family entry provides uniform factory callables (``sync_factory``,
+``async_factory``, ``cluster_*_factory``, ``bare_*``) because the client
+libraries differ in construction shapes: redis-py/valkey-py share a
+``ConnectionPool``, while valkey-glide builds clients from a configuration
+object (no pool; process-wide singletons instead).
+
+.. versionchanged:: 1.1
+    Added the backend switch (redis | valkey | glide); previously redis-py was
+    hardwired.
+"""
+
 from __future__ import annotations
 
 import asyncio
-import weakref
 from collections.abc import Callable, Coroutine
 from os import getenv
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlparse
 from warnings import warn
-
-from redis import Redis
-from redis.asyncio import ConnectionPool as AsyncConnectionPool
-from redis.asyncio import Redis as AsyncRedis
-from redis.asyncio.cluster import ClusterNode as AsyncClusterNode
-from redis.cluster import ClusterNode, RedisCluster
-from redis.connection import ConnectionPool
 
 from redis_func_cache import (
     RedisFuncCache,
@@ -47,7 +67,7 @@ from redis_func_cache.policies.lru import (
 )
 from redis_func_cache.policies.mru import mru_cluster_policy, mru_multiple_policy
 from redis_func_cache.policies.rr import rr_cluster_policy, rr_multiple_policy
-from redis_func_cache.typing import is_redis_async_client
+from redis_func_cache.typing import is_async_client
 
 if TYPE_CHECKING:
     from redis_func_cache.typing import RedisAsyncClientT, RedisSyncClientT
@@ -60,105 +80,346 @@ else:
     load_dotenv()
 
 
-redis_pool: ConnectionPool | None = None
-redis_client: Redis | None = None
-async_redis_client: AsyncRedis | None = None
+FUNC_CACHE_TEST_BACKEND = getenv("FUNC_CACHE_TEST_BACKEND", "redis").strip().lower()
+"""Which client family the suite binds: ``"redis"``, ``"valkey"`` or ``"glide"``."""
+
+if FUNC_CACHE_TEST_BACKEND not in ("redis", "valkey", "glide"):
+    raise ValueError(f"FUNC_CACHE_TEST_BACKEND must be 'redis', 'valkey' or 'glide', got {FUNC_CACHE_TEST_BACKEND!r}")
+
+__all__ = (
+    "ASYNC_CACHES",
+    "ASYNC_MULTI_CACHES",
+    "ASYNC_REDIS_FACTORY",
+    "BACKEND_UNAVAILABLE",
+    "CACHES",
+    "CLUSTER_CACHES",
+    "CLUSTER_MULTI_CACHES",
+    "FUNC_CACHE_TEST_BACKEND",
+    "MAXSIZE",
+    "MULTI_CACHES",
+    "REDIS_CLUSTER_FACTORY",
+    "REDIS_CLUSTER_NODES",
+    "REDIS_FACTORY",
+    "REDIS_URL",
+    "SERVER_CLUSTER_NODES",
+    "SERVER_URL",
+    "async_redis_pool_factory",
+    "bare_async_client",
+    "bare_sync_client",
+    "close_all_async_resources",
+    "make_async_cluster_client_factory",
+    "redis_factory",
+)
 
 
-def redis_factory(**kwargs):
-    """返回包在进程级共享连接池之上的客户端。
+def _load_family() -> dict[str, Any]:
+    """Import the client family under test and build its factory callables.
 
-    与 cache.py 文档一致：factory 每次访问都会被调用，应当返回共享池上的
-    轻量包装，而不是每次新建连接池。
+    The imports live inside a function on purpose: mypy sees independent
+    scopes instead of conflicting declarations of the same names, each
+    backend run binds exactly one family, and an uninstalled family (e.g.
+    ``glide`` on a Python or platform without wheels) degrades to the
+    ``unavailable`` marker instead of breaking collection — ``conftest.py``
+    skips the session in that case.
     """
-    global redis_pool
-    if redis_pool is None:
-        redis_pool = ConnectionPool.from_url(REDIS_URL)
-    return Redis(connection_pool=redis_pool)
+    backend = FUNC_CACHE_TEST_BACKEND
+    if backend == "glide":
+        try:
+            import glide
+            import glide_sync
+        except ImportError:
+            return {
+                "unavailable": True,
+                "SERVER_URL": getenv("GLIDE_URL") or "redis://127.0.0.1:6390",
+                "SERVER_CLUSTER_NODES": getenv("GLIDE_CLUSTER_NODES") or None,
+            }
+
+        url = getenv("GLIDE_URL") or "redis://127.0.0.1:6390"
+        parsed = urlparse(url)
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or 6379
+
+        def _nodes(env_var: str) -> list[tuple[str, int]]:
+            return [(n.rsplit(":", 1)[0], int(n.rsplit(":", 1)[1])) for n in (getenv(env_var) or "").split()]
+
+        holders: dict[str, list] = {}
+
+        def singleton(key: str, make: Callable[[], Any]) -> Any:
+            if key not in holders:
+                holders[key] = [make()]
+            return holders[key][0]
+
+        def cluster_nodes() -> list[tuple[str, int]]:
+            return _nodes("GLIDE_CLUSTER_NODES")
+
+        return {
+            "SyncClient": glide_sync.GlideClient,
+            "AsyncClient": glide.GlideClient,
+            "SyncClusterClient": glide_sync.GlideClusterClient,
+            "AsyncClusterClient": glide.GlideClusterClient,
+            "ConnectionPool": None,
+            "AsyncConnectionPool": None,
+            "SERVER_URL": url,
+            "SERVER_CLUSTER_NODES": getenv("GLIDE_CLUSTER_NODES") or None,
+            "bare_sync": lambda: glide_sync.GlideClient(
+                config=glide_sync.GlideClientConfiguration(
+                    addresses=[glide_sync.NodeAddress(host, port)], lazy_connect=True
+                )
+            ),
+            "bare_async": lambda: glide.GlideClient(
+                config=glide.GlideClientConfiguration(addresses=[glide.NodeAddress(host, port)], lazy_connect=True)
+            ),
+            # GLIDE has no user-side pool: one process-wide client per shape.
+            "sync_factory": lambda: singleton(
+                "sync",
+                lambda: glide_sync.GlideClient(
+                    config=glide_sync.GlideClientConfiguration(addresses=[glide_sync.NodeAddress(host, port)])
+                ),
+            ),
+            "async_factory": lambda: singleton(
+                "async",
+                lambda: glide.GlideClient(
+                    config=glide.GlideClientConfiguration(addresses=[glide.NodeAddress(host, port)])
+                ),
+            ),
+            "cluster_sync_factory": lambda: singleton(
+                "cluster-sync",
+                lambda: glide_sync.GlideClusterClient(
+                    config=glide_sync.GlideClusterClientConfiguration(
+                        addresses=[glide_sync.NodeAddress(h, p) for h, p in cluster_nodes()]
+                    )
+                ),
+            ),
+            "cluster_async_factory": lambda: singleton(
+                "cluster-async",
+                lambda: glide.GlideClusterClient(
+                    config=glide.GlideClusterClientConfiguration(
+                        addresses=[glide.NodeAddress(h, p) for h, p in cluster_nodes()]
+                    )
+                ),
+            ),
+            "make_async_cluster_client_factory": lambda nodes: (
+                lambda: glide.GlideClusterClient(
+                    config=glide.GlideClusterClientConfiguration(addresses=[glide.NodeAddress(h, p) for h, p in nodes])
+                )
+            ),
+        }
+
+    if backend == "redis":
+        return _redis_family()
+    return _valkey_family()
 
 
-def async_redis_factory(**kwargs):
-    global async_redis_client
-    if async_redis_client is None:
-        async_redis_client = AsyncRedis.from_url(REDIS_URL)
-    return async_redis_client
+def _redis_family() -> dict[str, Any]:
+    """Import redis-py and build its factory callables (own scope: no name merging)."""
+    from redis import Redis
+    from redis.asyncio import ConnectionPool as AsyncPool
+    from redis.asyncio import Redis as AsyncRedis
+    from redis.asyncio.cluster import ClusterNode as AsyncNode
+    from redis.asyncio.cluster import RedisCluster as AsyncCluster
+    from redis.cluster import ClusterNode as SyncNode
+    from redis.cluster import RedisCluster as SyncCluster
+    from redis.connection import ConnectionPool as SyncPool
+
+    return _redis_like_family(
+        sync_cls=Redis,
+        async_cls=AsyncRedis,
+        sync_cluster_cls=SyncCluster,
+        async_cluster_cls=AsyncCluster,
+        sync_node_cls=SyncNode,
+        async_node_cls=AsyncNode,
+        pool_cls=SyncPool,
+        async_pool_cls=AsyncPool,
+        server_url=getenv("REDIS_URL") or "redis://",
+        cluster_env=getenv("REDIS_CLUSTER_NODES") or None,
+    )
 
 
-async def close_async_redis_client():
-    """关闭全局异步Redis客户端连接"""
-    global async_redis_client
-    if async_redis_client is not None:
-        # 使用 aclose() 而不是 close() 以避免弃用警告
-        if aclose := getattr(async_redis_client, "aclose", None):
-            await aclose()
-        else:
-            await async_redis_client.close()
-        async_redis_client = None
+def _valkey_family() -> dict[str, Any]:
+    """Import valkey-py and build its factory callables (own scope: no name merging)."""
+    from valkey import Valkey
+    from valkey.asyncio import ConnectionPool as AsyncPool
+    from valkey.asyncio import Valkey as AsyncValkey
+    from valkey.asyncio.cluster import ClusterNode as AsyncNode
+    from valkey.asyncio.cluster import ValkeyCluster as AsyncCluster
+    from valkey.cluster import ClusterNode as SyncNode
+    from valkey.cluster import ValkeyCluster as SyncCluster
+    from valkey.connection import ConnectionPool as SyncPool
+
+    return _redis_like_family(
+        sync_cls=Valkey,
+        async_cls=AsyncValkey,
+        sync_cluster_cls=SyncCluster,
+        async_cluster_cls=AsyncCluster,
+        sync_node_cls=SyncNode,
+        async_node_cls=AsyncNode,
+        pool_cls=SyncPool,
+        async_pool_cls=AsyncPool,
+        server_url=getenv("VALKEY_URL") or "redis://127.0.0.1:6390",
+        cluster_env=getenv("VALKEY_CLUSTER_NODES") or None,
+    )
+
+
+def _redis_like_family(
+    *,
+    sync_cls: Any,
+    async_cls: Any,
+    sync_cluster_cls: Any,
+    async_cluster_cls: Any,
+    sync_node_cls: Any,
+    async_node_cls: Any,
+    pool_cls: Any,
+    async_pool_cls: Any,
+    server_url: str,
+    cluster_env: str | None,
+) -> dict[str, Any]:
+    """Common factory machinery for the pool-based families (redis-py, valkey-py)."""
+    from weakref import ref as weakref_ref
+
+    def _parse_nodes(env: str) -> list[tuple[str, int]]:
+        return [(n.rsplit(":", 1)[0], int(n.rsplit(":", 1)[1])) for n in env.split()]
+
+    cluster_tuples: list[tuple[str, int]] = _parse_nodes(cluster_env) if cluster_env else []
+
+    # redis-py / valkey-py share a connection pool: the factory returns a
+    # lightweight client over one process-wide sync pool.
+    sync_pool_holder: list = []
+    loop_pools: dict[int, tuple] = {}
+    cluster_sync_holder: list = []
+    cluster_async_holder: list = []
+
+    def sync_factory() -> Any:
+        if not sync_pool_holder:
+            sync_pool_holder.append(pool_cls.from_url(server_url))
+        return sync_cls(connection_pool=sync_pool_holder[0])
+
+    def async_factory() -> Any:
+        # 异步连接绑定创建时的事件循环，池不能跨 loop 复用
+        # （pytest-asyncio 每测试独立 loop）；但同一 loop 内应当像生产环境一样共享池。
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            # 无事件循环的上下文（如类型守卫测试）只构造客户端、不发起请求，一次性新建即可
+            return async_cls.from_url(server_url)
+        entry = loop_pools.get(id(loop))
+        if entry is not None and entry[0]() is loop:
+            return async_cls(connection_pool=entry[1])
+        for key, (ref, _) in list(loop_pools.items()):
+            pooled_loop = ref()
+            if pooled_loop is None or pooled_loop.is_closed():
+                del loop_pools[key]
+        pool = async_pool_cls.from_url(server_url)
+        loop_pools[id(loop)] = (weakref_ref(loop), pool)
+        return async_cls(connection_pool=pool)
+
+    def cluster_sync_factory() -> Any:
+        if not cluster_sync_holder:
+            cluster_sync_holder.append(
+                sync_cluster_cls(startup_nodes=[sync_node_cls(h, p) for h, p in cluster_tuples])  # type: ignore[abstract,arg-type]
+            )
+        return cluster_sync_holder[0]
+
+    def cluster_async_factory() -> Any:
+        if not cluster_async_holder:
+            cluster_async_holder.append(
+                async_cluster_cls(startup_nodes=[async_node_cls(h, p) for h, p in cluster_tuples])  # type: ignore[abstract,arg-type]
+            )
+        return cluster_async_holder[0]
+
+    def make_async_cluster_client_factory(nodes: list[tuple[str, int]]) -> Callable[[], Any]:
+        holder: list = []
+
+        def factory() -> Any:
+            if not holder:
+                holder.append(async_cluster_cls(startup_nodes=[async_node_cls(h, p) for h, p in nodes]))  # type: ignore[abstract,arg-type]
+            return holder[0]
+
+        return factory
+
+    return {
+        "SyncClient": sync_cls,
+        "AsyncClient": async_cls,
+        "SyncClusterClient": sync_cluster_cls,
+        "AsyncClusterClient": async_cluster_cls,
+        "ConnectionPool": pool_cls,
+        "AsyncConnectionPool": async_pool_cls,
+        "SERVER_URL": server_url,
+        "SERVER_CLUSTER_NODES": cluster_env,
+        "bare_sync": lambda: sync_cls(),
+        "bare_async": lambda: async_cls(),
+        "sync_factory": sync_factory,
+        "async_factory": async_factory,
+        "cluster_sync_factory": cluster_sync_factory,
+        "cluster_async_factory": cluster_async_factory,
+        "make_async_cluster_client_factory": make_async_cluster_client_factory,
+    }
+
+
+_FAMILY = _load_family()
+
+BACKEND_UNAVAILABLE: bool = bool(_FAMILY.get("unavailable"))
+"""True when the selected backend's client library is not installed here."""
+
+SERVER_URL: str = _FAMILY["SERVER_URL"]
+SERVER_CLUSTER_NODES: str | None = _FAMILY["SERVER_CLUSTER_NODES"]
+
+# The family classes under test, typed ``Any``: exactly one family is bound
+# per run (``None`` for shapes a family does not have, e.g. glide pools).
+SyncClient: Any = _FAMILY.get("SyncClient")
+AsyncClient: Any = _FAMILY.get("AsyncClient")
+SyncClusterClient: Any = _FAMILY.get("SyncClusterClient")
+AsyncClusterClient: Any = _FAMILY.get("AsyncClusterClient")
+ConnectionPool: Any = _FAMILY.get("ConnectionPool")
+AsyncConnectionPool: Any = _FAMILY.get("AsyncConnectionPool")
+
+# Historical aliases: the family under test, whatever it is.
+REDIS_URL = SERVER_URL
+REDIS_CLUSTER_NODES = SERVER_CLUSTER_NODES
+
+
+def _unavailable_factory(*_args: Any, **_kwargs: Any) -> Any:
+    raise RuntimeError(f"The {FUNC_CACHE_TEST_BACKEND!r} backend client library is not installed in this environment")
+
+
+bare_sync_client: Callable[[], Any] = _FAMILY.get("bare_sync", _unavailable_factory)
+"""A bare sync client of the family under test, for pre-connect validation tests."""
+
+bare_async_client: Callable[[], Any] = _FAMILY.get("bare_async", _unavailable_factory)
+"""A bare async client of the family under test, for pre-connect validation tests."""
+
+redis_factory: Callable[[], Any] = _FAMILY.get("sync_factory", _unavailable_factory)
+"""返回包在共享池/单例之上的客户端。
+
+与 cache.py 文档一致：factory 每次访问都会被调用，应当返回轻量包装，
+而不是每次新建连接（redis-py/valkey-py 共享池，valkey-glide 为进程单例）。
+"""
+
+REDIS_FACTORY = redis_factory
+
+async_redis_pool_factory: Callable[[], Any] = _FAMILY.get("async_factory", _unavailable_factory)
+"""返回包在当前事件循环共享池（redis-py/valkey-py）或进程单例（glide）之上的异步客户端。"""
+
+ASYNC_REDIS_FACTORY = async_redis_pool_factory
+
+cluster_client_factory: Callable[[], Any] = _FAMILY.get("cluster_sync_factory", _unavailable_factory)
+"""集群客户端按进程单例复用：拓扑发现开销大，不宜每次访问重建。"""
+
+REDIS_CLUSTER_FACTORY = cluster_client_factory
+
+
+def make_async_cluster_client_factory(nodes: list[tuple[str, int]]) -> Callable[[], Any]:
+    """Build a per-factory-singleton async cluster client factory for ``nodes``."""
+    if BACKEND_UNAVAILABLE:
+        return _unavailable_factory
+    return _FAMILY["make_async_cluster_client_factory"](nodes)
 
 
 MAXSIZE = 8
 
-REDIS_URL = getenv("REDIS_URL", "redis://")
-REDIS_POOL = ConnectionPool.from_url(REDIS_URL)
-REDIS_FACTORY = lambda: Redis(connection_pool=REDIS_POOL)
-
-# redis.asyncio 连接绑定创建时的事件循环，池不能跨 loop 复用
-# （pytest-asyncio 每测试独立 loop）；但同一 loop 内应当像生产环境一样共享池，
-# 而不是 factory 每次访问都新建。因此按运行中的 loop 缓存池，loop 结束后清理。
-async_loop_pools: dict[int, tuple] = {}
-
-
-def async_redis_pool_factory(**kwargs):
-    """返回包在当前事件循环共享连接池之上的异步客户端。
-
-    与同步侧和 cache.py 文档一致：factory 每次访问都会被调用，应当返回共享
-    池上的轻量包装；池本身按事件循环隔离。
-    """
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        # 无事件循环的上下文（如类型守卫测试）只构造客户端、不发起请求，一次性新建即可
-        return AsyncRedis.from_url(REDIS_URL)
-    entry = async_loop_pools.get(id(loop))
-    if entry is not None and entry[0]() is loop:
-        return AsyncRedis(connection_pool=entry[1])
-    for key, (ref, _) in list(async_loop_pools.items()):
-        pooled_loop = ref()
-        if pooled_loop is None or pooled_loop.is_closed():
-            del async_loop_pools[key]
-    pool = AsyncConnectionPool.from_url(REDIS_URL)
-    async_loop_pools[id(loop)] = (weakref.ref(loop), pool)
-    return AsyncRedis(connection_pool=pool)
-
-
-ASYNC_REDIS_FACTORY = async_redis_pool_factory
-REDIS_CLUSTER_NODES = getenv("REDIS_CLUSTER_NODES")
-
-# 解析 Redis 集群节点
-CLUSTER_NODES: list[ClusterNode] = []
-ASYNC_CLUSTER_NODES: list[AsyncClusterNode] = []
 CLUSTER_CACHES: dict[str, RedisFuncCache[RedisSyncClientT]] = {}
 CLUSTER_MULTI_CACHES: dict[str, RedisFuncCache[RedisSyncClientT]] = {}
 
-if REDIS_CLUSTER_NODES:
-    CLUSTER_NODES = [
-        ClusterNode(cluster.split(":")[-2], int(cluster.split(":")[-1])) for cluster in REDIS_CLUSTER_NODES.split()
-    ]
-    ASYNC_CLUSTER_NODES = [
-        AsyncClusterNode(cluster.split(":")[-2], int(cluster.split(":")[-1])) for cluster in REDIS_CLUSTER_NODES.split()
-    ]
-
-    cluster_redis_client: RedisCluster | None = None
-
-    def cluster_redis_factory(**kwargs):
-        """集群客户端按进程单例复用：拓扑发现开销大，不宜每次访问重建。"""
-        global cluster_redis_client
-        if cluster_redis_client is None:
-            cluster_redis_client = RedisCluster(startup_nodes=CLUSTER_NODES)  # type: ignore[abstract,arg-type]
-        return cluster_redis_client
-
-    REDIS_CLUSTER_FACTORY: Callable[[], RedisCluster] = cluster_redis_factory
-
+if SERVER_CLUSTER_NODES:
     CLUSTER_CACHES = {
         "tlru": RedisFuncCache(__name__, lru_t_cluster_policy, factory=REDIS_CLUSTER_FACTORY, maxsize=MAXSIZE),
         "lru": RedisFuncCache(__name__, lru_cluster_policy, factory=REDIS_CLUSTER_FACTORY, maxsize=MAXSIZE),
@@ -238,31 +499,34 @@ ASYNC_MULTI_CACHES: dict[str, RedisFuncCache[RedisAsyncClientT]] = {
 async def close_all_async_resources():
     """关闭所有异步资源，防止出现 'Event loop is closed' 错误"""
     try:
-        # 关闭全局异步Redis客户端
-        await close_async_redis_client()
-
         # 关闭所有异步缓存实例中的客户端连接
         tasks: list[Coroutine] = []  # type:ignore[annotation-unchecked]
         for cache in ASYNC_CACHES.values():
             client = cache.get_redis_client()
-            assert is_redis_async_client(client)
+            assert is_async_client(client)
             try:
                 if aclose := getattr(client, "aclose", None):
                     tasks.append(aclose())
-                elif hasattr(client, "close"):
-                    tasks.append(client.close())
+                elif close := getattr(client, "close", None):
+                    if asyncio.iscoroutinefunction(close):
+                        tasks.append(close())
+                    else:  # sync close() (e.g. glide) — call directly, not as a task
+                        close()
             except Exception:  # noqa: BLE001, S110
                 # 忽略单个客户端关闭过程中可能出现的异常
                 pass
 
         for cache in ASYNC_MULTI_CACHES.values():
             client = cache.get_redis_client()
-            assert is_redis_async_client(client)
+            assert is_async_client(client)
             try:
                 if aclose := getattr(client, "aclose", None):
                     tasks.append(aclose())
-                elif hasattr(client, "close"):
-                    tasks.append(client.close())
+                elif close := getattr(client, "close", None):
+                    if asyncio.iscoroutinefunction(close):
+                        tasks.append(close())
+                    else:  # sync close() (e.g. glide) — call directly, not as a task
+                        close()
             except Exception:  # noqa: BLE001, S110
                 # 忽略单个客户端关闭过程中可能出现的异常
                 pass

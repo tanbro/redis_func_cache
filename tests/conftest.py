@@ -3,7 +3,16 @@ import asyncio
 import pytest
 import pytest_asyncio
 
-from ._catches import close_all_async_resources
+from ._catches import BACKEND_UNAVAILABLE, FUNC_CACHE_TEST_BACKEND, close_all_async_resources
+
+if BACKEND_UNAVAILABLE:
+    # The selected backend's client library has no wheel for this interpreter
+    # or platform (e.g. valkey-glide on Python 3.15 / Windows): skip the whole
+    # session instead of failing collection.
+    pytest.skip(
+        f"the {FUNC_CACHE_TEST_BACKEND!r} backend client library is not installed here",
+        allow_module_level=True,
+    )
 
 
 @pytest.fixture(scope="session")

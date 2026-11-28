@@ -4,17 +4,21 @@ This page walks you through your first cached function, from a running Redis ser
 
 ## Prerequisites
 
-1. A Redis server, e.g. via Docker:
+1. A Redis server (or a Valkey server — the supported servers and client libraries are listed in [Client Libraries](client-libraries.md)), e.g. via Docker:
 
    ```bash
    docker run -it --rm -p 6379:6379 redis:alpine
    ```
 
-1. The library installed in your Python environment:
+1. The library installed in your Python environment, with exactly one client-library extra:
 
    ```bash
-   pip install redis_func_cache[hiredis]
+   pip install "redis_func_cache[redis]"    # redis-py
+   # or
+   pip install "redis_func_cache[valkey]"   # valkey-py
    ```
+
+   `[hiredis]` can be added for faster response parsing.
 
 ## Why a Redis-backed cache?
 

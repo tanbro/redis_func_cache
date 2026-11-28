@@ -16,9 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from redis.typing import EncodableT, EncodedT, KeyT
-
-from .typing import HashValueT
+from .typing import EncodableT, EncodedT, HashValueT, KeyT
 
 __all__ = ("HandlerContext", "HandlerProtocol")
 

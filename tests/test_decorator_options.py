@@ -64,7 +64,13 @@ class TestPermissiveForwarding:
             return x
 
         assert echo(1) == 1
-        (index_key, value_key), hash_value = cache.policy.locate(cache.prefix, cache.name, echo.__wrapped__, (1,), {})
+        (index_key, value_key), hash_value = cache.policy.locate(
+            cache.prefix,
+            cache.name,
+            getattr(echo, "__wrapped__"),  # noqa: B009
+            (1,),
+            {},
+        )
         client = redis_factory()
         member = hash_value.encode() if isinstance(hash_value, str) else hash_value
         # Two signals that the LRU script ran and never saw the cost: the index
@@ -176,7 +182,13 @@ class TestNothingElseConsumesOptions:
 
             echo(1)
             echo(2)
-            (index_key, _), _ = cache.policy.locate(cache.prefix, cache.name, echo.__wrapped__, (1,), {})
+            (index_key, _), _ = cache.policy.locate(
+                cache.prefix,
+                cache.name,
+                getattr(echo, "__wrapped__"),  # noqa: B009
+                (1,),
+                {},
+            )
             client = redis_factory()
             members = client.zrange(index_key, 0, -1)
             cache.purge()

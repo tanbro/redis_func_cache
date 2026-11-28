@@ -1,0 +1,177 @@
+"""Adapters: the single seam between the library core and client libraries.
+
+Every client the user supplies is resolved exactly once, at the cache facade
+boundary, into a :class:`~redis_func_cache.typing.SyncBackendProto` /
+:class:`~redis_func_cache.typing.AsyncBackendProto` — the object the rest of
+the library (policies, keying, scripts) talks to. The core never imports a
+client library at runtime; only the adapter modules do, and each one is
+optional: a family participates in resolution only if its client library is
+installed.
+
+Resolution is memoized per client instance (``WeakKeyDictionary``), so
+backends — and the script objects registered through them — stay stable for
+the lifetime of the client, matching the per-client script caching contract.
+
+.. versionadded:: 1.1
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, cast
+from weakref import WeakKeyDictionary
+
+__all__ = ("BACKEND_ERRORS", "resolve", "resolve_async", "resolve_sync")
+
+if TYPE_CHECKING:  # pragma: no cover
+    from ..typing import AsyncBackendProto, BackendProto, SyncBackendProto
+
+    FamilyMatcher = Callable[[Any], bool]
+    FamilyFactory = Callable[[Any], BackendProto]
+
+
+def _installed_error_types() -> tuple[type[Exception], ...]:
+    """Collect the error base classes of every installed client family.
+
+    ``ignore_redis_errors`` catches exactly these, whatever family the bound
+    client belongs to.
+    """
+    types: list[type[Exception]] = []
+    try:
+        from redis import RedisError
+
+        types.append(RedisError)
+    except ImportError:  # pragma: no cover - redis extra not installed
+        pass
+    try:
+        from valkey.exceptions import ValkeyError
+
+        types.append(ValkeyError)
+    except ImportError:  # pragma: no cover - valkey extra not installed
+        pass
+    for module_name in ("glide", "glide_sync"):
+        try:
+            module = __import__(module_name)
+            types.append(module.GlideError)
+        except ImportError:  # pragma: no cover - glide extra not installed
+            pass
+    return tuple(types)
+
+
+BACKEND_ERRORS: tuple[type[Exception], ...] = _installed_error_types()
+"""Error base classes of the installed client families, for ``except`` clauses."""
+
+
+# --- family registry ---------------------------------------------------------
+
+_FAMILIES: list[tuple[str, FamilyMatcher, FamilyFactory]] = []
+
+
+def _register_family(name: str, matches: FamilyMatcher, factory: FamilyFactory) -> None:
+    _FAMILIES.append((name, matches, factory))
+
+
+try:
+    from ._redis import create_backend as _redis_create
+    from ._redis import matches as _redis_matches
+except ImportError:  # pragma: no cover - redis extra not installed
+    pass
+else:
+    _register_family("redis-py", _redis_matches, _redis_create)
+
+try:
+    from ._valkey import create_backend as _valkey_create
+    from ._valkey import matches as _valkey_matches
+except ImportError:  # pragma: no cover - valkey extra not installed
+    pass
+else:
+    _register_family("valkey-py", _valkey_matches, _valkey_create)
+
+try:
+    from ._glide import create_backend as _glide_create
+    from ._glide import matches as _glide_matches
+except ImportError:  # pragma: no cover - glide extra not installed
+    pass
+else:
+    _register_family("valkey-glide", _glide_matches, _glide_create)
+
+
+def _unsupported_message(client: Any) -> str:
+    cls = type(client)
+    installed = ", ".join(name for name, _, _ in _FAMILIES)
+    return (
+        f"Unsupported client type: {cls.__module__}.{cls.__qualname__}. "
+        f"Supported client families: {installed or 'none installed'}. "
+        "Install the matching extra (e.g. 'redis', 'valkey', 'glide') or supply a client of a supported family."
+    )
+
+
+# --- resolution ----------------------------------------------------------------
+
+_BACKENDS: WeakKeyDictionary[Any, BackendProto] = WeakKeyDictionary()
+"""Memoizes the backend built for each client instance.
+
+Keyed weakly so backends never outlive the client they wrap — the same
+lifetime contract the per-client script caches follow.
+"""
+
+
+def resolve(client: Any) -> BackendProto:
+    """Resolve a user-supplied client into the family-matching backend.
+
+    Args:
+        client: A client instance of a supported family (redis-py, and with
+            the matching extras installed: valkey-py, valkey-glide). Sync and
+            async clients are detected from the instance itself.
+
+    Returns:
+        The backend implementing the library's IO contract. The same client
+        instance always yields the same backend object.
+
+    Raises:
+        TypeError: If ``client`` belongs to no supported family (e.g. its
+            client library is not installed), or if the client cannot be
+            weak-referenced or hashed.
+    """
+    if client is None:
+        raise TypeError("The cache requires a client instance, got None")
+    backend = _BACKENDS.get(client)
+    if backend is None:
+        for _, matches, factory in _FAMILIES:
+            if matches(client):
+                backend = factory(client)
+                _BACKENDS[client] = backend
+                break
+        else:
+            raise TypeError(_unsupported_message(client))
+    return backend
+
+
+def resolve_sync(client: Any, *, reason: str = "Expected a synchronous redis client") -> SyncBackendProto:
+    """Resolve a client and require it to be synchronous.
+
+    Args:
+        client: A client instance of a supported family.
+        reason: The first part of the ``TypeError`` message when the client
+            turns out to be asynchronous; call sites that must name their
+            execution path pass a more specific phrase.
+
+    Returns:
+        The synchronous backend for ``client``.
+
+    Raises:
+        TypeError: If the client is asynchronous, unsupported, or cannot be
+            weak-referenced or hashed.
+    """
+    backend = resolve(client)
+    if backend.is_async:
+        raise TypeError(f"{reason}, got {type(client).__name__}")
+    return cast("SyncBackendProto", backend)
+
+
+def resolve_async(client: Any, *, reason: str = "Expected an asynchronous redis client") -> AsyncBackendProto:
+    """Async counterpart of :func:`resolve_sync`; see it for the semantics."""
+    backend = resolve(client)
+    if not backend.is_async:
+        raise TypeError(f"{reason}, got {type(client).__name__}")
+    return cast("AsyncBackendProto", backend)
