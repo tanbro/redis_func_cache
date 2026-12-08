@@ -436,7 +436,7 @@ def _load_family() -> dict[str, Any]:
             # Hollow construction is fine for the pre-connect validation tests:
             # real glide async clients are created via the ``create`` coroutine
             # on the session loop (see aglide_create_async_clients).
-            "bare_async": lambda: glide.GlideClient(config=_async_config(lazy=True)),  # type: ignore[abstract]
+            "bare_async": lambda: glide.GlideClient.create(config=_async_config(lazy=True)),  # type: ignore[abstract] ty: ignore[abstract-class-instantiation]
             # GLIDE has no user-side pool: one process-wide client per shape.
             "sync_factory": lambda: singleton(
                 "sync",

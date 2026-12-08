@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:  # pragma: no cover
     from hashlib import _Hash as HashT
@@ -54,4 +54,4 @@ def hash_fingerprint(algorithm: str, use_bytecode: bool, fn: Callable) -> HashT:
     h.update(calculate_callable_fullname(fn).encode())
     if use_bytecode:
         h.update(get_callable_bytecode(fn))
-    return h
+    return cast(HashT, h)

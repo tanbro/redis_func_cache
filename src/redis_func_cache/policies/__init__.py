@@ -572,7 +572,7 @@ class Policy:
         .. versionchanged:: 1.0
             Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        script = cast(CacheScriptProto, self.scripts.register_vacuum_script(backend))
+        script = self.scripts.register_vacuum_script(backend)
         removed = 0
         cursor: int | str | bytes = 0
         while True:
@@ -615,7 +615,7 @@ class Policy:
         .. versionchanged:: 1.0
             Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        script = cast(AsyncCacheScriptProto, self.scripts.register_vacuum_script(backend))
+        script = self.scripts.register_vacuum_script(backend)
         removed = 0
         cursor: int | str | bytes = 0
         while True:
