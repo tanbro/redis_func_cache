@@ -28,6 +28,7 @@ __all__ = (
     "CallableTV",
     "EncodableT",
     "EncodedT",
+    "HashObjectProto",
     "HashValueT",
     "KeyNameT",
     "KeyT",
@@ -93,6 +94,27 @@ with backend APIs typed via constrained type variables.
 """
 
 
+class HashObjectProto(Protocol):
+    """Hash-object operations used by fingerprinting and hashers."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def digest_size(self) -> int: ...
+
+    @property
+    def block_size(self) -> int: ...
+
+    def update(self, data: bytes | bytearray | memoryview, /) -> None: ...
+
+    def digest(self) -> bytes: ...
+
+    def hexdigest(self) -> str: ...
+
+    def copy(self) -> HashObjectProto: ...
+
+
 # --- backend contract --------------------------------------------------------
 
 
@@ -118,8 +140,10 @@ class AsyncCacheScriptProto(Protocol):
 class BackendProto(Protocol):
     """Common part of the backend contract: the wrapped client and its nature."""
 
-    is_async: bool
-    """Whether this backend awaits (``True``) or blocks (``False``)."""
+    @property
+    def is_async(self) -> bool:
+        """Whether this backend awaits (``True``) or blocks (``False``)."""
+        ...
 
 
 class SyncBackendProto(BackendProto, Protocol):

@@ -50,12 +50,6 @@ source = "https://github.com/tanbro/redis_func_cache.git"
 # valkey-glide publishes wheels only for macOS/manylinux, Python <= 3.14, hence
 # the markers (on other platforms the extra installs nothing and glide clients
 # fail resolution with an explicit TypeError).
-redis = ["redis>=5.2,<9"]
-valkey = ["valkey>=6.1"]
-glide = [
-  "valkey-glide>=2.0; python_version<'3.15' and sys_platform != 'win32'",
-  "valkey-glide-sync>=2.0; python_version<'3.15' and sys_platform != 'win32'",
-]
 all = [
   "redis[hiredis]",
   "valkey",
@@ -73,16 +67,21 @@ bson = ["pymongo>=3.9"]
 cbor = ["cbor2>=5.0"]
 cloudpickle = ["cloudpickle>=3.0"]
 dill = ["dill>=0.3.6"]
+glide = [
+  "valkey-glide>=2.0; python_version<'3.15' and sys_platform != 'win32'",
+  "valkey-glide-sync>=2.0; python_version<'3.15' and sys_platform != 'win32'",
+]
 hiredis = ["redis[hiredis]"]
 msgpack = ["msgpack>=1.2.1"]
 pygments = ["Pygments>=2.9"]
+redis = ["redis>=5.2,<9"]
+valkey = ["valkey>=6.1"]
 yaml = ["PyYAML>=6.0"]
 
 [dependency-groups]
 dev = [
-  {include-group = "typing"},
-  {include-group = "test"},
   {include-group = "docs"},
+  {include-group = "test"},
 ]
 docs = [
   "Sphinx>=7",
@@ -103,7 +102,6 @@ test = [
   "pytest-asyncio",
   "python-dotenv",
 ]
-typing = ["mypy", "pip"]
 
 [tool.hatch.version]
 source = "vcs"
@@ -112,11 +110,11 @@ source = "vcs"
 version-file = "src/redis_func_cache/_version.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/redis_func_cache"]
 exclude = [
   "src/redis_func_cache/lua/.luarc.json",
   "src/redis_func_cache/lua/meta",
 ]
+packages = ["src/redis_func_cache"]
 
 [tool.hatch.build.targets.sdist]
 exclude = [

@@ -77,11 +77,11 @@ autodoc_typehints = "both"
 
 autoclass_content = "both"
 
-# Render TYPE_CHECKING-only annotations by name instead of resolving them at
-# runtime (they are importable only for type checkers, e.g. hashlib._Hash).
-autodoc_type_aliases = {
-    "HashT": "HashT",
-}
+# # Render TYPE_CHECKING-only annotations by name instead of resolving them at
+# # runtime (they are importable only for type checkers, e.g. hashlib._Hash).
+# autodoc_type_aliases = {
+#     "HashT": "HashT",
+# }
 
 
 # -- Options for myst_parser extension ---------------------------------------

@@ -71,28 +71,28 @@ def _register_family(name: str, matches: FamilyMatcher, factory: FamilyFactory) 
     _FAMILIES.append((name, matches, factory))
 
 
-try:
-    from ._redis import create_backend as _redis_create
-    from ._redis import matches as _redis_matches
+try:  # pragma: no cover
+    from .redis import create_backend as _redis_create
+    from .redis import matches as _redis_matches
 except ImportError:  # pragma: no cover - redis extra not installed
     pass
 else:
     _register_family("redis-py", _redis_matches, _redis_create)
 
-try:
-    from ._valkey import create_backend as _valkey_create
-    from ._valkey import matches as _valkey_matches
+try:  # pragma: no cover
+    from .valkey import create_backend as _valkey_create
+    from .valkey import matches as _valkey_matches
 except ImportError:  # pragma: no cover - valkey extra not installed
     pass
-else:
+else:  # pragma: no cover
     _register_family("valkey-py", _valkey_matches, _valkey_create)
 
-try:
-    from ._glide import create_backend as _glide_create
-    from ._glide import matches as _glide_matches
+try:  # pragma: no cover
+    from .glide import create_backend as _glide_create
+    from .glide import matches as _glide_matches
 except ImportError:  # pragma: no cover - glide extra not installed
     pass
-else:
+else:  # pragma: no cover
     _register_family("valkey-glide", _glide_matches, _glide_create)
 
 

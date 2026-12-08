@@ -1,11 +1,18 @@
 import json
 import pickle
 from random import randint
+from typing import Any
 from uuid import uuid4
 
 import pytest
 
 from ._catches import CACHES, MAXSIZE
+
+
+def pickle_decode(data: bytes | bytearray | str | memoryview) -> Any:
+    if isinstance(data, str):
+        data = data.encode()
+    return pickle.loads(bytes(data))
 
 
 class MyObject:
@@ -23,7 +30,7 @@ def set_pickle_serializer():
     original_serializers = {}
     for cache in CACHES.values():
         original_serializers[cache] = cache.serializer
-        cache.serializer = pickle.dumps, pickle.loads
+        cache.serializer = (pickle.dumps, pickle_decode)
     yield
     # 测试后恢复
     for cache, serializer in original_serializers.items():

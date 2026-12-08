@@ -17,6 +17,7 @@ from redis_func_cache.policies.rr import rr_policy
 
 from ._catches import ASYNC_CACHES, async_redis_pool_factory
 from ._mocks import patch_object
+from .test_pickle import pickle_decode
 
 TTL_VALUES = [2, 3, 5]
 
@@ -205,7 +206,7 @@ async def test_async_pickle_serializer_pair():
     """异步镜像 test_pickle：(dumps, loads) 对经 aget/aput 的往返。"""
     cache = RedisFuncCache(uuid4().hex, lru_policy, factory=async_redis_pool_factory, maxsize=8)
     await cache.apurge()
-    cache.serializer = (pickle.dumps, pickle.loads)
+    cache.serializer = (pickle.dumps, pickle_decode)
 
     @cache
     async def echo(v):

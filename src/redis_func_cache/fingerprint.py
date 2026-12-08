@@ -14,14 +14,12 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable
 from functools import lru_cache
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:  # pragma: no cover
-    from hashlib import _Hash as HashT
-
+from .typing import HashObjectProto
 from .utils import calculate_callable_fullname, get_callable_bytecode
 
 __all__ = ("MAX_FINGERPRINT_HASH_ENTRIES", "hash_fingerprint")
+
 
 MAX_FINGERPRINT_HASH_ENTRIES = 1024
 """Upper bound of the fingerprint cache; a safety valve, not a tuned limit.
@@ -32,7 +30,7 @@ projects), so the bound is only reached by pathological dynamic-callable usage.
 
 
 @lru_cache(maxsize=MAX_FINGERPRINT_HASH_ENTRIES)
-def hash_fingerprint(algorithm: str, use_bytecode: bool, fn: Callable) -> HashT:
+def hash_fingerprint(algorithm: str, use_bytecode: bool, fn: Callable) -> HashObjectProto:
     """Return the hash object seeded with the fingerprint of ``fn``.
 
     The result is cached per ``(algorithm, use_bytecode, fn)``: the cache key holds
@@ -50,8 +48,7 @@ def hash_fingerprint(algorithm: str, use_bytecode: bool, fn: Callable) -> HashT:
         The seeded hash object, suitable for further ``update()`` calls on a
         ``copy()``, or for direct digest-style reads.
     """
-    h = hashlib.new(algorithm)
-    h.update(calculate_callable_fullname(fn).encode())
+    h = hashlib.new(algorithm, calculate_callable_fullname(fn).encode())
     if use_bytecode:
         h.update(get_callable_bytecode(fn))
     return h

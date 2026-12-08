@@ -91,7 +91,7 @@ def test_valkey_family_resolves_to_its_own_backend():
     from valkey import Valkey
     from valkey.asyncio import Valkey as AsyncValkey
 
-    from redis_func_cache.adapters._valkey import AsyncValkeyBackend, ValkeyBackend
+    from redis_func_cache.adapters.valkey import AsyncValkeyBackend, ValkeyBackend
 
     sync_client = Valkey()
     sync_backend = resolve(sync_client)
@@ -109,7 +109,7 @@ def test_valkey_backend_passthrough_calls():
     """The valkey backend delegates every contract method to the wrapped client."""
     from unittest.mock import MagicMock
 
-    from redis_func_cache.adapters._valkey import ValkeyBackend
+    from redis_func_cache.adapters.valkey import ValkeyBackend
 
     client = MagicMock()
     backend = ValkeyBackend(client)
@@ -134,7 +134,7 @@ def test_glide_family_resolves_to_its_own_backend():
     from glide import GlideClient
     from glide_sync import GlideClient as SyncGlideClient
 
-    from redis_func_cache.adapters._glide import AsyncGlideBackend, GlideBackend
+    from redis_func_cache.adapters.glide import AsyncGlideBackend, GlideBackend
 
     # GLIDE 2.x requires the ``create`` classmethods: a plain constructor call
     # yields a hollow instance (NULL native pointer).
@@ -158,7 +158,7 @@ def test_glide_backend_shape_adaptation():
     """GLIDE's list-shaped delete/unlink and invoke_script wrap into contract shapes."""
     from unittest.mock import MagicMock
 
-    from redis_func_cache.adapters._glide import GlideBackend
+    from redis_func_cache.adapters.glide import GlideBackend
 
     client = MagicMock()
     backend = GlideBackend(client)
