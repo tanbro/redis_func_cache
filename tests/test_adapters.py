@@ -106,13 +106,11 @@ def test_valkey_family_resolves_to_its_own_backend():
 
 
 @pytest.mark.skipif(not has_valkey, reason="valkey extra is not installed")
-def test_valkey_backend_passthrough_calls():
+def test_valkey_backend_passthrough_calls(mocker):
     """The valkey backend delegates every contract method to the wrapped client."""
-    from unittest.mock import MagicMock
-
     from redis_func_cache.adapters.valkey import ValkeyBackend
 
-    client = MagicMock()
+    client = mocker.MagicMock()
     backend = ValkeyBackend(client)
     backend.register_script("return 1")
     client.register_script.assert_called_once_with("return 1")
@@ -154,13 +152,11 @@ def test_glide_family_resolves_to_its_own_backend():
 
 
 @pytest.mark.skipif(not has_glide, reason="glide extra is not installed")
-def test_glide_backend_shape_adaptation():
+def test_glide_backend_shape_adaptation(mocker):
     """GLIDE's list-shaped delete/unlink and invoke_script wrap into contract shapes."""
-    from unittest.mock import MagicMock
-
     from redis_func_cache.adapters.glide import GlideBackend
 
-    client = MagicMock()
+    client = mocker.MagicMock()
     backend = GlideBackend(client)
     script = backend.register_script("return 1")
     script(keys=("k",), args=(1,))
