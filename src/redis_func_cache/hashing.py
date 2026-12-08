@@ -39,14 +39,11 @@ import pickle
 from abc import ABC
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from .fingerprint import hash_fingerprint
-from .typing import HashValueT
+from .typing import HashObjectProto, HashValueT
 from .utils import b64digest
-
-if TYPE_CHECKING:  # pragma: no cover
-    from hashlib import _Hash as HashT
 
 __all__ = (
     "PICKLE_MD5_HASHER",
@@ -95,7 +92,7 @@ class HashConfig:
     """
     serializer: Callable[[Any], bytes]
     """function to serialize function positional and keyword arguments."""
-    decoder: Callable[[HashT], HashValueT] | None = None
+    decoder: Callable[[HashObjectProto], HashValueT] | None = None
     """function to decode hash digest to member of a sorted/unsorted set and also field name of a hash map in redis.
 
     Default is :data:`None`, means no decoding and to use the raw digest bytes directly.

@@ -32,7 +32,7 @@ unchanged — existing Redis data stays readable (golden tests pin this contract
   the same facade the cache calls (`calc_key_pair`, `calc_hash`, `purge_all_pairs`,
   `get_size`, `vacuum_all_pairs`, ...).
 - The hash factory `make_hash_mixin` is replaced by
-  [`make_hasher`][redis_func_cache.hashing.make_hasher]; `make_scripts_mixin`
+  :func:`~redis_func_cache.hashing.make_hasher`; `make_scripts_mixin`
   is removed (a :class:`~redis_func_cache.scripts.Scripts` subclass is the way).
 - `get_size`/`aget_size` report the index-structure cardinality (ZCARD, SCARD
   for RR) instead of HLEN, matching what `maxsize` enforcement uses.

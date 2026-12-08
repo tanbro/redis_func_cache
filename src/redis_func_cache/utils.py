@@ -6,11 +6,7 @@ from base64 import b64encode
 from collections.abc import Callable
 from functools import lru_cache
 from textwrap import dedent
-from typing import TYPE_CHECKING
 from warnings import warn
-
-if TYPE_CHECKING:  # pragma: no cover
-    from hashlib import _Hash as HashT
 
 try:  # pragma: no cover
     import pygments  # type: ignore[import-not-found]
@@ -33,12 +29,12 @@ else:  # pragma: no cover
         Comment.Special,
     )
 
-from .typing import is_module
+from .typing import HashObjectProto, is_module
 
 __all__ = ("b64digest", "get_callable_bytecode", "read_lua_file")
 
 
-def b64digest(x: HashT) -> bytes:
+def b64digest(x: HashObjectProto) -> bytes:
     """Convert hash digest to base64 string.
 
     Args:

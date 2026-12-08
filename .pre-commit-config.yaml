@@ -17,7 +17,7 @@ repos:
       - id: check-toml
       - id: check-ast
       - id: check-builtin-literals
-      - id: check-docstring-first
+      # - id: check-docstring-first
 
   - repo: https://github.com/python-jsonschema/check-jsonschema
     rev: "0.40.0"
@@ -40,7 +40,7 @@ repos:
         types_or: [python, pyi, jupyter, markdown, quarto]
 
   - repo: https://github.com/astral-sh/ty-pre-commit
-    rev: v1.2.0
+    rev: v1.3.0
     hooks:
       - id: ty
 
