@@ -41,7 +41,7 @@ def test_seeded_copy_matches_full_computation():
     h.update(conf.serializer((1,)))
     h.update(conf.serializer({"x": "中文"}))
     assert conf.decoder is not None
-    assert got == conf.decoder(h)
+    assert got == conf.decoder(h)  # type: ignore
 
 
 def test_cached_object_is_shared_and_unmutated():

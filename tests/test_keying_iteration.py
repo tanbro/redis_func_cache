@@ -10,6 +10,7 @@ from uuid import uuid4
 import pytest
 
 from redis_func_cache import RedisFuncCache, lru_policy
+from redis_func_cache.adapters import resolve_async, resolve_sync
 from redis_func_cache.policies.fifo import fifo_cluster_multiple_policy, fifo_cluster_policy
 from redis_func_cache.policies.lru import lru_cluster_multiple_policy, lru_cluster_policy, lru_multiple_policy
 from redis_func_cache.policies.rr import rr_cluster_multiple_policy, rr_cluster_policy
@@ -147,13 +148,12 @@ def test_cluster_iterate_key_pairs(cache_name):
         return x
 
     cache.decorate(echo)("a")
+    backend = resolve_sync(cache.get_redis_client())
     try:
-        pairs = {
-            _norm_pair(p) for p in cache.policy.iterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name)
-        }
+        pairs = {_norm_pair(p) for p in cache.policy.iterate_key_pairs(backend, cache.prefix, cache.name)}
         assert pairs == {_norm_pair(cache.policy.calc_key_pair(cache.prefix, cache.name, echo))}
     finally:
-        cache.policy.purge_all_pairs(cache.get_redis_client(), cache.prefix, cache.name)
+        cache.policy.purge_all_pairs(backend, cache.prefix, cache.name)
 
 
 @pytest.mark.skipif(not REDIS_CLUSTER_NODES, reason="REDIS_CLUSTER_NODES environment variable is not set")
@@ -170,16 +170,16 @@ def test_cluster_multiple_iterate_key_pairs(cache_name):
 
     cache.decorate(echo_a)("a")
     cache.decorate(echo_b)("b")
+
+    backend = resolve_sync(cache.get_redis_client())
     try:
-        pairs = {
-            _norm(k) for k, _ in cache.policy.iterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name)
-        }
+        pairs = {_norm(k) for k, _ in cache.policy.iterate_key_pairs(backend, cache.prefix, cache.name)}
         assert pairs == {
             cache.policy.calc_key_pair(cache.prefix, cache.name, echo_a)[0],
             cache.policy.calc_key_pair(cache.prefix, cache.name, echo_b)[0],
         }
     finally:
-        cache.policy.purge_all_pairs(cache.get_redis_client(), cache.prefix, cache.name)
+        cache.policy.purge_all_pairs(backend, cache.prefix, cache.name)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -195,10 +195,9 @@ async def test_async_single_aget_size_and_aiterate():
             assert i == await echo(i)
 
         assert await cache.aget_size() == 3
-        pairs = {
-            _norm_pair(p)
-            async for p in cache.policy.aiterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name)
-        }
+
+        backend = resolve_async(cache.get_redis_client())
+        pairs = {_norm_pair(p) async for p in cache.policy.aiterate_key_pairs(backend, cache.prefix, cache.name)}
         assert pairs == {_norm_pair(cache.policy.calc_key_pair(cache.prefix, cache.name, echo))}
 
 
@@ -218,10 +217,10 @@ async def test_async_multiple_aget_size_and_aiterate():
             assert i == await cache.decorate(echo_b)(i)
 
         assert await cache.aget_size() == 6
-        pairs = {
-            _norm(k)
-            async for k, _ in cache.policy.aiterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name)
-        }
+
+        backend = resolve_async(cache.get_redis_client())
+        pairs = {_norm(k) async for k, _ in cache.policy.aiterate_key_pairs(backend, cache.prefix, cache.name)}
+
         assert pairs == {
             cache.policy.calc_key_pair(cache.prefix, cache.name, echo_a)[0],
             cache.policy.calc_key_pair(cache.prefix, cache.name, echo_b)[0],
