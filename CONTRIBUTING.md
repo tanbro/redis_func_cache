@@ -68,28 +68,25 @@ We welcome feature requests and suggestions. To propose an enhancement:
 
 Ensure all tests pass before submitting changes:
 
-1. Start a Redis server.
-2. Set the `REDIS_URL` environment variable (defaults to `redis://` if not defined) to point to it.
-3. Run the tests:
+```bash
+uv run pytest -xv --cov
+```
 
-   ```bash
-   uv run pytest -xv --cov
-   ```
+The tests provision their own servers via [testcontainers](https://testcontainers-python.readthedocs.io/):
+each pytest process starts the selected backend family's standalone server plus a 3-node cluster
+(`tests/_containers.py`) and stops them at exit — no external Redis needed, and the cluster test
+groups always run. Select the client family with `FUNC_CACHE_TEST_BACKEND=redis|valkey|glide`
+(default `redis`); each family runs the FULL suite against its own server — the client libraries
+are never assumed isomorphic.
 
-If the changes are concerned with Redis cluster, enable the cluster test groups by setting the environment variable
-
-- `REDIS_CLUSTER_NODES`: `":"`-separated list of Redis cluster nodes
-
-A `.env` file can be used to set the environment variables.
-
-A Docker Compose file for unit testing is provided in the `docker` directory to simplify the process. You can run it by executing:
+A Docker Compose file for multi-version matrix testing is provided in the `docker` directory. You can run it by executing:
 
 ```bash
 cd docker
 docker compose run --rm unittest
 ```
 
-It starts the Redis standalone server and cluster automatically (waits until healthy), runs lint, static checks and pytest against Python 3.10–3.15, and propagates the exit code.
+It runs the full matrix (Python 3.11–3.15 × backend family) via `tests/run.sh` and propagates the exit code. The runner container mounts the host Docker socket, so the testcontainers-managed servers start on the host Docker daemon and are reachable from the container (`network_mode: host`).
 
 The test container uses `uv run --frozen`, which installs dependencies strictly from `uv.lock` and never updates it. Note that `uv.lock` is **not** tracked in SCM (`*.lock` is gitignored), so:
 

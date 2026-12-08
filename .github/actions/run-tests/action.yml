@@ -7,17 +7,9 @@ inputs:
     required: false
     default: ""
   test-backend:
-    description: "Client family the suite binds: redis or valkey (see tests/_catches.py)"
+    description: "Client family the suite binds: redis, valkey or glide (see tests/_catches.py)"
     required: false
     default: "redis"
-  server-url:
-    description: "URL of the server under test; empty uses the backend's default"
-    required: false
-    default: ""
-  cluster-nodes:
-    description: "Cluster nodes for the cluster test groups; empty skips them"
-    required: false
-    default: ""
   upload-codecov:
     description: "Whether to upload coverage to codecov (true/false)"
     required: false
@@ -60,15 +52,7 @@ runs:
       shell: bash
       env:
         FUNC_CACHE_TEST_BACKEND: ${{ inputs.test-backend }}
-        # All variables are always set; _catches.py reads only the pair
-        # matching the selected backend, and an empty value falls back to
-        # that backend's default URL.
-        REDIS_URL: ${{ inputs.server-url }}
-        REDIS_CLUSTER_NODES: ${{ inputs.cluster-nodes }}
-        VALKEY_URL: ${{ inputs.server-url }}
-        VALKEY_CLUSTER_NODES: ${{ inputs.cluster-nodes }}
-        GLIDE_URL: ${{ inputs.server-url }}
-        GLIDE_CLUSTER_NODES: ${{ inputs.cluster-nodes }}
+        # Server addresses come from the testcontainers session (tests/_containers.py).
       run: uv run --no-dev pytest -x --cov --cov-report=xml
 
     - name: Upload coverage to Codecov

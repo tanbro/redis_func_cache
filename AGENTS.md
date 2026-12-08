@@ -61,10 +61,11 @@ located identity through the `located` kwarg.
 
 ```bash
 uv sync --all-extras --dev          # install (optional extras are needed by the test suite)
-cd docker && docker compose up -d   # Redis (6379/6380-82) + Valkey (6390/6391-93) standalone + cluster
-uv run pytest -xv --cov             # REDIS_URL defaults to redis://
-REDIS_CLUSTER_NODES="127.0.0.1:6379 ..." uv run pytest   # enables cluster test groups
-FUNC_CACHE_TEST_BACKEND=redis|valkey|glide uv run pytest  # bind another client family (VALKEY_URL/GLIDE_URL + *_CLUSTER_NODES; each family runs the FULL suite against its own server — never assume families are isomorphic)
+uv run pytest -xv --cov             # test servers come from testcontainers (tests/_containers.py):
+                                    # standalone + 3-node cluster per backend, dynamic ports, no compose needed
+FUNC_CACHE_TEST_BACKEND=redis|valkey|glide uv run pytest  # bind another client family; each family runs the FULL suite against its own server — never assume families are isomorphic
+bash tests/run.sh                   # full matrix (Python version × backend)
+cd docker && docker compose up -d   # manylinux runner only (mounts /var/run/docker.sock)
 uv run ruff check --fix && uv run ruff format
 uv run mypy
 uv run pre-commit run -a

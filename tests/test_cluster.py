@@ -2,7 +2,7 @@ from random import randint
 
 import pytest
 
-from ._catches import CLUSTER_CACHES, MAXSIZE, REDIS_CLUSTER_NODES
+from ._catches import CLUSTER_CACHES, MAXSIZE
 
 
 @pytest.fixture(autouse=True)
@@ -17,7 +17,6 @@ def clean_caches():
         cache.purge()
 
 
-@pytest.mark.skipif(not REDIS_CLUSTER_NODES, reason="REDIS_CLUSTER_NODES environment variable is not set")
 def test_cluster_int():
     for cache in CLUSTER_CACHES.values():
 
@@ -30,7 +29,6 @@ def test_cluster_int():
             assert i == echo(i)
 
 
-@pytest.mark.skipif(not REDIS_CLUSTER_NODES, reason="REDIS_CLUSTER_NODES environment variable is not set")
 def test_cluster_two_functions():
     for cache in CLUSTER_CACHES.values():
 

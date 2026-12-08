@@ -101,6 +101,7 @@ test = [
   "pytest-cov",
   "pytest-asyncio",
   "python-dotenv",
+  "testcontainers[redis]>=4",
 ]
 
 [tool.hatch.version]
@@ -121,3 +122,11 @@ exclude = [
   "src/redis_func_cache/lua/.luarc.json",
   "src/redis_func_cache/lua/meta",
 ]
+
+[tool.ty.rules]
+# The glide import suppressions (`# ty: ignore[import-not-found]`) are needed
+# only in environments without the glide extra; when glide IS installed ty
+# would flag them as unused. Rather than churning the comments per
+# environment, don't fail the build on unused suppressions (Issue 20:
+# declared by-design permissive).
+unused-ignore-comment = "ignore"

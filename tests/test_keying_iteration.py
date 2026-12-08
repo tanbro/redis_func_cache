@@ -1,8 +1,7 @@
 """``iterate_key_pairs`` / ``aiterate_key_pairs`` 的集成测试。
 
 单策略应产出静态键对；多策略经 ``SCAN`` 流式枚举每个函数的键对。
-集群变体依赖集群节点环境变量（REDIS_CLUSTER_NODES / VALKEY_CLUSTER_NODES，
-见 docker/redis.compose.yaml 与 docker/valkey.compose.yaml）。
+集群变体使用会话级集群容器（见 tests/_containers.py）。
 """
 
 from uuid import uuid4
@@ -138,7 +137,6 @@ async def test_multiple_aiterate_key_pairs():
     assert [p async for p in cache.policy.aiterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name)] == []
 
 
-@pytest.mark.skipif(not REDIS_CLUSTER_NODES, reason="REDIS_CLUSTER_NODES environment variable is not set")
 @pytest.mark.parametrize("cache_name", ["lru", "rr"])
 def test_cluster_iterate_key_pairs(cache_name):
     """集群单策略的 iterate 在真实集群上产出静态键对。"""
@@ -156,7 +154,6 @@ def test_cluster_iterate_key_pairs(cache_name):
         cache.policy.purge_all_pairs(backend, cache.prefix, cache.name)
 
 
-@pytest.mark.skipif(not REDIS_CLUSTER_NODES, reason="REDIS_CLUSTER_NODES environment variable is not set")
 @pytest.mark.parametrize("cache_name", ["lru", "rr"])
 def test_cluster_multiple_iterate_key_pairs(cache_name):
     """集群多策略的 iterate 在真实集群上产出每个函数一个键对。"""
@@ -228,7 +225,6 @@ async def test_async_multiple_aget_size_and_aiterate():
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.skipif(not REDIS_CLUSTER_NODES, reason="REDIS_CLUSTER_NODES environment variable is not set")
 @pytest.mark.parametrize(
     "policy", [lru_cluster_policy, rr_cluster_policy, fifo_cluster_policy], ids=["lru", "rr", "fifo"]
 )
@@ -255,7 +251,6 @@ async def test_async_cluster_single_keying(policy):
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.skipif(not REDIS_CLUSTER_NODES, reason="REDIS_CLUSTER_NODES environment variable is not set")
 @pytest.mark.parametrize(
     "policy",
     [lru_cluster_multiple_policy, rr_cluster_multiple_policy, fifo_cluster_multiple_policy],

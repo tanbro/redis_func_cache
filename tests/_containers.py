@@ -1,0 +1,186 @@
+"""Session-scoped server containers: the single address source for the suite.
+
+Supersedes the docker-compose server services (``docker/redis.compose.yaml``,
+``docker/valkey.compose.yaml``): every pytest process starts its own
+standalone server plus a 3-node cluster for the selected backend family
+(``FUNC_CACHE_TEST_BACKEND``) and stops them at interpreter exit.
+
+- ``redis``:  ``redis:alpine`` standalone + 3-node ``redis`` cluster
+- ``valkey``: ``valkey/valkey:9-alpine`` standalone + 3-node cluster
+- ``glide``:  same valkey server pair as the ``valkey`` backend (glide is a
+  client library, its server needs are identical)
+
+Cluster nodes run with ``network_mode: host`` so the cluster bus and the
+gossip-advertised addresses are directly reachable from the test process on
+``127.0.0.1`` — a bridged network would advertise container-internal
+addresses that redis-py/valkey-py/glide cluster clients cannot route to.
+Node ports are picked dynamically from the free range (the bus port is the
+client port + 10000, so both are checked for availability).
+
+If the selected family's client library is not installed, no containers are
+started (``tests/conftest.py`` skips the session in that case).
+"""
+
+from __future__ import annotations
+
+import atexit
+import socket
+import time
+from importlib.util import find_spec
+from os import getenv
+
+from testcontainers.core.container import DockerContainer
+
+_IMAGES = {
+    "redis": "redis:alpine",
+    "valkey": "valkey/valkey:9-alpine",
+    "glide": "valkey/valkey:9-alpine",
+}
+
+
+def _server_and_cli(backend: str) -> tuple[str, str]:
+    """(server binary, cli binary) for the backend's image."""
+    if backend == "redis":
+        return "redis-server", "redis-cli"
+    return "valkey-server", "valkey-cli"
+
+
+_CONTAINERS: list[DockerContainer] = []
+
+
+def _family_available(backend: str) -> bool:
+    if backend == "glide":
+        return find_spec("glide") is not None and find_spec("glide_sync") is not None
+    return find_spec("valkey" if backend == "valkey" else "redis") is not None
+
+
+def _port_free(port: int) -> bool:
+    with socket.socket() as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def _wait_port(host: str, port: int, timeout: float = 30.0) -> None:
+    """Block until ``host:port`` accepts connections."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with socket.socket() as s:
+            s.settimeout(1.0)
+            if s.connect_ex((host, port)) == 0:
+                return
+        time.sleep(0.2)
+    raise TimeoutError(f"{host}:{port} did not open within {timeout}s")
+
+
+def _free_port(used: set[int]) -> int:
+    """Pick a free port whose +10000 bus twin is free too, never reusing one."""
+    while True:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        if port in used or port + 10000 > 65535:
+            continue
+        if _port_free(port) and _port_free(port + 10000):
+            used.add(port)
+            return port
+
+
+def _stop_all() -> None:
+    for container in reversed(_CONTAINERS):
+        try:
+            container.stop(force=True)
+        except Exception:  # noqa: BLE001, S110  # best-effort cleanup at exit
+            pass
+
+
+def _start_standalone(backend: str) -> str:
+    """Start the standalone server with a dynamically mapped port.
+
+    Retries on start failures: on Windows/WSL2 a port that binds locally may
+    still fall inside a Hyper-V excluded range and be refused by the Docker
+    port forwarder.
+    """
+    server, cli = _server_and_cli(backend)
+    last_error: Exception | None = None
+    for _ in range(5):
+        port = _free_port(set())
+        container = DockerContainer(
+            _IMAGES[backend],
+            ports=[6379],
+            command=f"{server} --port 6379 --appendonly no --save ''",
+        ).with_bind_ports(6379, port)
+        try:
+            container.start()
+        except Exception as err:  # noqa: BLE001  # retry with another port
+            last_error = err
+            continue
+        _CONTAINERS.append(container)
+        host = container.get_container_host_ip()
+        _wait_port(host, port)
+        # PING inside the container (its own 6379), not just a listening socket:
+        # the server may bind the mapped port before it answers commands.
+        result = container.exec([cli, "-p", "6379", "ping"])
+        assert result.exit_code == 0, f"standalone server not answering PING: {result.output!r}"
+        return f"redis://{host}:{port}"
+    raise RuntimeError("could not start the standalone server after 5 attempts") from last_error
+
+
+def _start_cluster(backend: str, size: int = 3) -> str:
+    """Start a cluster of host-networked nodes and form it via ``--cluster create``."""
+    used: set[int] = set()
+    ports = [_free_port(used) for _ in range(size)]
+    server, cli = _server_and_cli(backend)
+    for port in ports:
+        container = DockerContainer(
+            _IMAGES[backend],
+            command=(
+                f"{server} --port {port} --cluster-enabled yes --cluster-config-file /tmp/nodes-{port}.conf "
+                "--cluster-announce-ip 127.0.0.1 --appendonly no --save ''"
+            ),
+        ).with_kwargs(network_mode="host")
+        container.start()
+        _CONTAINERS.append(container)
+    for port in ports:
+        _wait_port("127.0.0.1", port)
+
+    node0 = _CONTAINERS[-len(ports)]
+    addresses = " ".join(f"127.0.0.1:{p}" for p in ports)
+    result = None
+    for _ in range(30):
+        result = node0.exec([cli, "--cluster", "create", *addresses.split(), "--cluster-yes"])
+        if result.exit_code == 0:
+            break
+        time.sleep(1.0)
+    if result is None or result.exit_code != 0:
+        raise RuntimeError(f"cluster create failed: {result.output.decode(errors='replace')}")
+
+    # Wait until EVERY node reports a healthy cluster: clients (notably glide)
+    # probe all nodes, and gossip state can lag the create on the non-seed nodes.
+    for _ in range(60):
+        checks = [node0.exec([cli, "-p", str(p), "cluster", "info"]) for p in ports]
+        if all(b"cluster_state:ok" in c.output for c in checks):
+            return " ".join(f"127.0.0.1:{p}" for p in ports)
+    raise RuntimeError(f"cluster did not converge: {[c.output.decode(errors='replace') for c in checks]}")
+
+
+def start_servers(backend: str | None = None) -> tuple[str, str | None]:
+    """Start the backend's server containers, returning ``(url, cluster_nodes)``.
+
+    Called once at ``tests/_catches.py`` import time. When the selected
+    family's client library is missing, returns empty markers without
+    starting anything — the session is skipped by ``tests/conftest.py``.
+    """
+    backend = (backend or getenv("FUNC_CACHE_TEST_BACKEND", "redis")).strip().lower()
+    if backend not in _IMAGES:
+        raise ValueError(f"FUNC_CACHE_TEST_BACKEND must be 'redis', 'valkey' or 'glide', got {backend!r}")
+    if not _family_available(backend):
+        return "", None
+    # Register cleanup before starting: a mid-way failure (e.g. cluster
+    # formation) must not leak the already-started containers.
+    atexit.register(_stop_all)
+    url = _start_standalone(backend)
+    nodes = _start_cluster(backend)
+    return url, nodes

@@ -1,36 +1,26 @@
 name: redis_func_cache
 
-include:
-  - redis.compose.yaml
-  - valkey.compose.yaml
-
+# The manylinux runner only: the test servers are provisioned by the tests
+# themselves via testcontainers (tests/_containers.py), so this service needs
+# the host Docker socket. ``network_mode: host`` keeps the containers the
+# tests start reachable on the runner's 127.0.0.1.
 services:
   unittest:
     image: quay.io/pypa/manylinux_2_28_x86_64
     network_mode: host
-    depends_on:
-      redis-standalone:
-        condition: service_healthy
-      redis-cluster-creator:
-        condition: service_healthy
-      valkey-standalone:
-        condition: service_healthy
-      valkey-cluster-creator:
-        condition: service_healthy
     volumes:
       - type: bind
         source: ..
         target: /workspace
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
       # uv 下载缓存与各 Python 版本的 venv，跨容器运行复用
       - uv-cache:/root/.cache/uv
       - venvs:/venvs
     working_dir: /workspace
     environment:
       PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.cloud.tencent.com/pypi/simple}
-      REDIS_URL: ${REDIS_URL:-redis://127.0.0.1:6379}
-      REDIS_CLUSTER_NODES: ${REDIS_CLUSTER_NODES:-127.0.0.1:6380 127.0.0.1:6381 127.0.0.1:6382}
-      VALKEY_URL: ${VALKEY_URL:-redis://127.0.0.1:6390}
-      VALKEY_CLUSTER_NODES: ${VALKEY_CLUSTER_NODES:-127.0.0.1:6391 127.0.0.1:6392 127.0.0.1:6393}
     entrypoint: bash
     command:
       - tests/run.sh

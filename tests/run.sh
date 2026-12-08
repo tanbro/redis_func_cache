@@ -38,6 +38,7 @@ for PYTHON in "${PYTHON_LIST[@]}"; do
 
     # 每个客户端家族全量跑一遍套件（FUNC_CACHE_TEST_BACKEND，见 tests/_catches.py）：
     # 这是"不假定 redis-py/valkey-py 同构"的实证机制，而非抽样。
+    # 服务器由 testcontainers 按 family 启动（tests/_containers.py），无固定端口。
     # glide 轮子只发布到 Python <= 3.14；3.15 腿跳过 glide。
     BACKENDS=("${BACKEND_LIST[@]}")
     if [ "${PYTHON}" = "3.15" ]; then
@@ -49,29 +50,7 @@ for PYTHON in "${PYTHON_LIST[@]}"; do
         log "Begin of Python ${PYTHON} pytest (backend: ${BACKEND})"
         log "================================================================"
 
-        case "${BACKEND}" in
-            redis)
-                export FUNC_CACHE_TEST_BACKEND=redis
-                export REDIS_URL="${REDIS_URL:-redis://127.0.0.1:6379}"
-                unset VALKEY_URL VALKEY_CLUSTER_NODES
-                ;;
-            valkey)
-                export FUNC_CACHE_TEST_BACKEND=valkey
-                export VALKEY_URL="${VALKEY_URL:-redis://127.0.0.1:6390}"
-                export VALKEY_CLUSTER_NODES="${VALKEY_CLUSTER_NODES:-127.0.0.1:6391 127.0.0.1:6392 127.0.0.1:6393}"
-                unset REDIS_URL REDIS_CLUSTER_NODES GLIDE_URL GLIDE_CLUSTER_NODES
-                ;;
-            glide)
-                export FUNC_CACHE_TEST_BACKEND=glide
-                export GLIDE_URL="${GLIDE_URL:-redis://127.0.0.1:6390}"
-                export GLIDE_CLUSTER_NODES="${GLIDE_CLUSTER_NODES:-127.0.0.1:6391 127.0.0.1:6392 127.0.0.1:6393}"
-                unset REDIS_URL REDIS_CLUSTER_NODES VALKEY_URL VALKEY_CLUSTER_NODES
-                ;;
-            *)
-                log "Unknown backend: ${BACKEND}" >&2
-                exit 2
-                ;;
-        esac
+        export FUNC_CACHE_TEST_BACKEND="${BACKEND}"
 
         # uv run 自动完成 sync，失败时 set -e 会带着 uv 的真实退出码退出
         uv run --python "${PYTHON}" --frozen --all-extras --no-dev --group test pytest --cov

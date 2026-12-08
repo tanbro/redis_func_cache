@@ -2,9 +2,13 @@
 
 Backend selection — ``FUNC_CACHE_TEST_BACKEND`` (default ``"redis"``):
 
-- ``redis``:  redis-py clients against ``REDIS_URL`` / ``REDIS_CLUSTER_NODES``
-- ``valkey``: valkey-py clients against ``VALKEY_URL`` / ``VALKEY_CLUSTER_NODES``
-- ``glide``:  valkey-glide clients against ``GLIDE_URL`` / ``GLIDE_CLUSTER_NODES``
+- ``redis``:  redis-py clients
+- ``valkey``: valkey-py clients
+- ``glide``:  valkey-glide clients
+
+Server addresses come from the session containers (``tests/_containers.py``):
+each pytest process starts its own standalone server and 3-node cluster for
+the selected family and stops them at exit.
 
 The whole suite runs once per backend, against that family's server: this is
 the mechanism that *verifies* each client family against the backend contract
@@ -68,6 +72,8 @@ from redis_func_cache.policies.lru import (
 from redis_func_cache.policies.mru import mru_cluster_policy, mru_multiple_policy
 from redis_func_cache.policies.rr import rr_cluster_policy, rr_multiple_policy
 from redis_func_cache.typing import is_async_client
+
+from ._containers import start_servers
 
 if TYPE_CHECKING:
     from redis_func_cache.typing import RedisAsyncClientT, RedisSyncClientT
@@ -365,17 +371,17 @@ def _load_family() -> dict[str, Any]:
         except ImportError:
             return {
                 "unavailable": True,
-                "SERVER_URL": getenv("GLIDE_URL") or "redis://127.0.0.1:6390",
-                "SERVER_CLUSTER_NODES": getenv("GLIDE_CLUSTER_NODES") or None,
+                "SERVER_URL": "",
+                "SERVER_CLUSTER_NODES": None,
             }
 
-        url = getenv("GLIDE_URL") or "redis://127.0.0.1:6390"
+        url, nodes_str = _SERVER_ADDR
         parsed = urlparse(url)
         host = parsed.hostname or "127.0.0.1"
         port = parsed.port or 6379
 
-        def _nodes(env_var: str) -> list[tuple[str, int]]:
-            return [(n.rsplit(":", 1)[0], int(n.rsplit(":", 1)[1])) for n in (getenv(env_var) or "").split()]
+        def _nodes() -> list[tuple[str, int]]:
+            return [(n.rsplit(":", 1)[0], int(n.rsplit(":", 1)[1])) for n in (nodes_str or "").split()]
 
         holders: dict[str, list] = {}
 
@@ -385,7 +391,7 @@ def _load_family() -> dict[str, Any]:
             return holders[key][0]
 
         def cluster_nodes() -> list[tuple[str, int]]:
-            return _nodes("GLIDE_CLUSTER_NODES")
+            return _nodes()
 
         # GLIDE 2.x requires creating clients through the ``create`` classmethods:
         # a plain ``GlideClient(config)`` yields a hollow instance whose native
@@ -425,7 +431,7 @@ def _load_family() -> dict[str, Any]:
             "ConnectionPool": None,
             "AsyncConnectionPool": None,
             "SERVER_URL": url,
-            "SERVER_CLUSTER_NODES": getenv("GLIDE_CLUSTER_NODES") or None,
+            "SERVER_CLUSTER_NODES": nodes_str,
             # Shared singletons: GLIDE has no pool and per-test clients would leak connections.
             "fresh_sync": lambda: singleton(
                 "sync",
@@ -433,10 +439,10 @@ def _load_family() -> dict[str, Any]:
             ),
             "fresh_async": lambda: _require("async"),
             "bare_sync": lambda: _GlideSyncCompat(glide_sync.GlideClient.create(_sync_config(lazy=True))),
-            # Hollow construction is fine for the pre-connect validation tests:
-            # real glide async clients are created via the ``create`` coroutine
-            # on the session loop (see aglide_create_async_clients).
-            "bare_async": lambda: glide.GlideClient.create(config=_async_config(lazy=True)),  # type: ignore[abstract]  # pyright: ignore[reportAbstractUsage]
+            # The pre-connect validation tests need a real async client object:
+            # it is created (lazy, no I/O) on the session loop alongside the
+            # other async clients (see aglide_create_async_clients).
+            "bare_async": lambda: _require("bare_async"),
             # GLIDE has no user-side pool: one process-wide client per shape.
             "sync_factory": lambda: singleton(
                 "sync",
@@ -465,6 +471,8 @@ def _load_family() -> dict[str, Any]:
             runs on that same loop, matching glide's loop affinity.
             """
             _async_clients["async"] = _GlideAsyncCompat(await glide.GlideClient.create(_async_config()))
+            # A lazy (no-I/O) client for the pre-connect validation tests.
+            _async_clients["bare_async"] = await glide.GlideClient.create(_async_config(lazy=True))
             # Mirror the other families: cluster clients only when cluster
             # nodes are configured; the cluster test groups skip otherwise.
             if cluster_nodes():
@@ -505,8 +513,8 @@ def _redis_family() -> dict[str, Any]:
         async_node_cls=AsyncNode,
         pool_cls=SyncPool,
         async_pool_cls=AsyncPool,
-        server_url=getenv("REDIS_URL") or "redis://",
-        cluster_env=getenv("REDIS_CLUSTER_NODES") or None,
+        server_url=_SERVER_ADDR[0],
+        cluster_env=_SERVER_ADDR[1],
     )
 
 
@@ -530,8 +538,8 @@ def _valkey_family() -> dict[str, Any]:
         async_node_cls=AsyncNode,
         pool_cls=SyncPool,
         async_pool_cls=AsyncPool,
-        server_url=getenv("VALKEY_URL") or "redis://127.0.0.1:6390",
-        cluster_env=getenv("VALKEY_CLUSTER_NODES") or None,
+        server_url=_SERVER_ADDR[0],
+        cluster_env=_SERVER_ADDR[1],
     )
 
 
@@ -632,6 +640,11 @@ def _redis_like_family(
         "make_async_cluster_client_factory": make_async_cluster_client_factory,
     }
 
+
+# The server containers: the single address source. Started once per pytest
+# process for the selected family; the historic REDIS_URL / *_CLUSTER_NODES
+# environment-variable addressing is gone (containers own the addresses).
+_SERVER_ADDR = start_servers(FUNC_CACHE_TEST_BACKEND)
 
 _FAMILY = _load_family()
 

@@ -14,7 +14,7 @@ import pytest
 from redis_func_cache.adapters import resolve, resolve_async, resolve_sync
 from redis_func_cache.typing import is_async_client, is_sync_client
 
-from ._catches import bare_async_client, bare_sync_client
+from ._catches import SERVER_URL, bare_async_client, bare_sync_client
 
 has_valkey = importlib.util.find_spec("valkey") is not None
 has_glide = importlib.util.find_spec("glide") is not None and importlib.util.find_spec("glide_sync") is not None
@@ -175,12 +175,22 @@ def test_glide_backend_shape_adaptation(mocker):
 
 
 def _glide_sync_config(lazy: bool = False):
-    from glide_sync import GlideClientConfiguration, NodeAddress  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+    from urllib.parse import urlparse
 
-    return GlideClientConfiguration(addresses=[NodeAddress("127.0.0.1", 6390)], lazy_connect=lazy)
+    from glide_sync import GlideClientConfiguration, NodeAddress
+
+    parsed = urlparse(SERVER_URL)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or 6379
+    return GlideClientConfiguration(addresses=[NodeAddress(host, port)], lazy_connect=lazy)
 
 
 def _glide_async_config(lazy: bool = False):
-    from glide import GlideClientConfiguration, NodeAddress  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+    from urllib.parse import urlparse
 
-    return GlideClientConfiguration(addresses=[NodeAddress("127.0.0.1", 6390)], lazy_connect=lazy)
+    from glide import GlideClientConfiguration, NodeAddress
+
+    parsed = urlparse(SERVER_URL)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or 6379
+    return GlideClientConfiguration(addresses=[NodeAddress(host, port)], lazy_connect=lazy)
