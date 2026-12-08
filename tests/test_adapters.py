@@ -6,6 +6,7 @@ valkey family is exercised when its extra is installed (it is, with
 minimal ``redis``-only install still validates the core behavior.
 """
 
+import asyncio
 import importlib.util
 
 import pytest
@@ -129,10 +130,9 @@ def test_valkey_backend_passthrough_calls():
 
 @pytest.mark.skipif(not has_glide, reason="glide extra is not installed")
 def test_glide_family_resolves_to_its_own_backend():
-    import asyncio
 
-    from glide import GlideClient
-    from glide_sync import GlideClient as SyncGlideClient
+    from glide import GlideClient  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+    from glide_sync import GlideClient as SyncGlideClient  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
     from redis_func_cache.adapters.glide import AsyncGlideBackend, GlideBackend
 
@@ -179,12 +179,12 @@ def test_glide_backend_shape_adaptation():
 
 
 def _glide_sync_config(lazy: bool = False):
-    from glide_sync import GlideClientConfiguration, NodeAddress
+    from glide_sync import GlideClientConfiguration, NodeAddress  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
     return GlideClientConfiguration(addresses=[NodeAddress("127.0.0.1", 6390)], lazy_connect=lazy)
 
 
 def _glide_async_config(lazy: bool = False):
-    from glide import GlideClientConfiguration, NodeAddress
+    from glide import GlideClientConfiguration, NodeAddress  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
     return GlideClientConfiguration(addresses=[NodeAddress("127.0.0.1", 6390)], lazy_connect=lazy)

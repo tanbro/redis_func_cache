@@ -30,8 +30,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-import glide
-import glide_sync
+import glide  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+import glide_sync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import AsyncIterator, Iterator

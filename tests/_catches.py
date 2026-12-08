@@ -158,7 +158,7 @@ class _GlideSyncCompat:
     # The glide_sync binding has no register_script: wrap a Script object and
     # expose the invoke_script-callable shape the adapter expects.
     def register_script(self, script: Any) -> Any:
-        from glide_sync import Script as _SyncScript
+        from glide_sync import Script as _SyncScript  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
         script_obj = _SyncScript(script)
 
@@ -174,7 +174,7 @@ class _GlideSyncCompat:
         if getattr(self, "is_cluster", False):
             # GLIDE cluster scan takes a stateful cursor object; keep it here
             # across calls and answer the [cursor, keys] reply shape.
-            from glide_sync import ClusterScanCursor
+            from glide_sync import ClusterScanCursor  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
             if not isinstance(cursor, ClusterScanCursor):
                 cursor = ClusterScanCursor()
@@ -208,7 +208,7 @@ class _GlideSyncCompat:
             cursor = reply[0]
 
     def zrange(self, key: Any, start: Any, stop: Any, withscores: bool = False, **kwargs: Any) -> Any:
-        from glide_sync import RangeByIndex
+        from glide_sync import RangeByIndex  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
         rq = RangeByIndex(start, stop)
         if withscores:
@@ -258,7 +258,7 @@ class _GlideAsyncCompat:
 
     # glide-shaped contract passthroughs (used by the backend adapter)
     def register_script(self, script: Any) -> Any:
-        import glide
+        import glide  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
         script_obj = glide.Script(script)
 
@@ -276,7 +276,7 @@ class _GlideAsyncCompat:
         if getattr(self, "is_cluster", False):
             # GLIDE cluster scan takes a stateful cursor object; keep it here
             # across calls and answer the [cursor, keys] reply shape.
-            from glide import ClusterScanCursor
+            from glide import ClusterScanCursor  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
             if not isinstance(cursor, ClusterScanCursor):
                 cursor = ClusterScanCursor()
@@ -309,7 +309,7 @@ class _GlideAsyncCompat:
             cursor = reply[0]
 
     async def zrange(self, key: Any, start: Any, stop: Any, withscores: bool = False, **kwargs: Any) -> Any:
-        import glide
+        import glide  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
         rq = glide.RangeByIndex(start, stop)
         if withscores:
@@ -360,8 +360,8 @@ def _load_family() -> dict[str, Any]:
     backend = FUNC_CACHE_TEST_BACKEND
     if backend == "glide":
         try:
-            import glide
-            import glide_sync
+            import glide  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+            import glide_sync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
         except ImportError:
             return {
                 "unavailable": True,
@@ -436,7 +436,7 @@ def _load_family() -> dict[str, Any]:
             # Hollow construction is fine for the pre-connect validation tests:
             # real glide async clients are created via the ``create`` coroutine
             # on the session loop (see aglide_create_async_clients).
-            "bare_async": lambda: glide.GlideClient.create(config=_async_config(lazy=True)),  # type: ignore[abstract] ty: ignore[abstract-class-instantiation]
+            "bare_async": lambda: glide.GlideClient.create(config=_async_config(lazy=True)),  # type: ignore[abstract]  # pyright: ignore[reportAbstractUsage]
             # GLIDE has no user-side pool: one process-wide client per shape.
             "sync_factory": lambda: singleton(
                 "sync",
