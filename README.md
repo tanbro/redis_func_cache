@@ -5,13 +5,13 @@
 [![readthedocs](https://readthedocs.org/projects/redis-func-cache/badge/)](https://redis-func-cache.readthedocs.io/)
 [![pypi-version](https://img.shields.io/pypi/v/redis_func_cache.svg)](https://pypi.org/project/redis_func_cache/)
 
-> _A Python library that provides decorators for caching function results in Redis, supporting multiple serialization formats and caching strategies, as well as asynchronous operations._
+> _A Python library that provides decorators for caching function results in Redis / Valkey, supporting multiple serialization formats and caching strategies, as well as asynchronous operations._
 
 ## Introduction
 
-`redis_func_cache` is a Python library that provides decorators for caching function results in Redis, similar to the caching functionality offered by the standard library. Like the [`functools`](https://docs.python.org/library/functools.html) module, it includes useful decorators such as [`lru_cache`](https://docs.python.org/library/functools.html#functools.lru_cache), which are valuable for implementing memoization.
+`redis_func_cache` is a Python library that provides decorators for caching function results in Redis/Valkey, similar to the caching functionality offered by the standard library. Like the [`functools`](https://docs.python.org/library/functools.html) module, it includes useful decorators such as [`lru_cache`](https://docs.python.org/library/functools.html#functools.lru_cache), which are valuable for implementing memoization.
 
-Unlike in-process caches such as the standard library's `functools.lru_cache` — which are private to a single Python process — this library uses [Redis][] as a **distributed cache backend**: a result computed once is shared by every process and machine behind your application, and survives restarts and deploys. Decorated functions keep their ordinary look and feel; the distributed part is handled by the library:
+Unlike in-process caches such as the standard library's `functools.lru_cache` — which are private to a single Python process — this library uses [Redis][] / [Valkey][] as a **distributed cache backend**: a result computed once is shared by every process and machine behind your application, and survives restarts and deploys. Decorated functions keep their ordinary look and feel; the distributed part is handled by the library:
 
 - **Shared across processes and hosts** — one cache for all workers, no per-process duplication.
 - **Works with any [Redis][] deployment** — standalone, Sentinel-managed replication, or [Redis][] Cluster (dedicated policies pin each cache's keys to one hash slot). The library adds no infrastructure of its own.
@@ -150,6 +150,7 @@ The library composes three orthogonal components into an eviction policy: **Keyi
 
 [redis]: https://redis.io/ "Redis is an in-memory data store used by millions of developers as a cache"
 [redis-py]: https://redis.io/docs/develop/clients/redis-py/ "Connect your Python application to a Redis database"
+[valkey]: https://valkey.io/ "Valkey is an open source (BSD licensed), in-memory data structure store used as a database, cache, message broker, and streaming engine."
 [decorator]: https://docs.python.org/glossary.html#term-decorator "A function returning another function, usually applied as a function transformation using the @wrapper syntax"
 [pre-commit]: https://pre-commit.com/ "A framework for managing and maintaining multi-language pre-commit hooks."
 [uv]: https://docs.astral.sh/uv/ "An extremely fast Python package and project manager, written in Rust."

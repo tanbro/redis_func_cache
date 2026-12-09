@@ -10,12 +10,15 @@ standalone server plus a 3-node cluster for the selected backend family
 - ``glide``:  same valkey server pair as the ``valkey`` backend (glide is a
   client library, its server needs are identical)
 
-Cluster nodes run with ``network_mode: host`` so the cluster bus and the
-gossip-advertised addresses are directly reachable from the test process on
-``127.0.0.1`` — a bridged network would advertise container-internal
-addresses that redis-py/valkey-py/glide cluster clients cannot route to.
-Node ports are picked dynamically from the free range (the bus port is the
-client port + 10000, so both are checked for availability).
+Cluster nodes run on the default bridge network with port mappings — the
+officially supported testcontainers pattern — and make themselves reachable
+via ``--cluster-announce-ip`` (the bridge gateway) plus
+``--cluster-announce-port`` / ``--cluster-announce-bus-port`` (the mapped
+host ports): every address a cluster client sees routes through a host port
+mapping, so no explicit network configuration is needed anywhere. (An
+earlier ``network_mode: host`` layout hung redis-server at startup on CI
+runners; the default bridge never did.) Host ports are picked dynamically
+(the bus port is the client port + 10000, both probed for availability).
 
 If the selected family's client library is not installed, no containers are
 started (``tests/conftest.py`` skips the session in that case).
@@ -25,6 +28,7 @@ from __future__ import annotations
 
 import atexit
 import random
+import shlex
 import socket
 import time
 from importlib.util import find_spec
@@ -158,11 +162,11 @@ def _cluster_ports(used: set[int]) -> list[int]:
 
     ``_free_port`` probes by binding the ephemeral range and releasing — on a
     busy CI runner the kernel hands those ports out as source ports for
-    outbound connections in the check-to-bind window, so the host-networked
-    server can find its port taken at startup and exit. Ports below
-    ``ip_local_port_range`` are never used for that, and +10000 keeps the
-    cluster bus below it too. Both the client and the bus port are probed on
-    the wildcard address as well (see ``_wildcard_free``).
+    outbound connections in the check-to-bind window, so a server can find
+    its port taken at startup and exit. Ports below ``ip_local_port_range``
+    are never used for that, and +10000 keeps the cluster bus below it too.
+    Both the client and the bus port are probed on the wildcard address as
+    well (see ``_wildcard_free``).
     """
     ports = []
     for _ in range(20):
@@ -182,66 +186,91 @@ def _cluster_ports(used: set[int]) -> list[int]:
 
 
 def _start_cluster(backend: str, size: int = 3) -> str:
-    """Start a cluster of host-networked nodes and form it via ``--cluster create``."""
+    """Start a cluster of nodes in ONE container and form it via ``--cluster create``.
+
+    No explicit network configuration anywhere. All ``size`` server processes
+    share a single default-bridge container, so one address works for both
+    sides: every node listens directly on its dynamic host port and announces
+    ``127.0.0.1:<port>`` — peers resolve it inside the shared netns, and the
+    host test process reaches the same port through the default docker port
+    mapping (127.0.0.1 -> container). This replaces an earlier
+    ``network_mode: host`` layout, in which redis-server hung at startup on
+    GitHub runners. The host ports stay below the ephemeral range so nothing
+    else claims them in the check-to-bind window.
+    """
     server, cli = _server_and_cli(backend)
     last_error: Exception | None = None
-    containers: list[DockerContainer] = []
     attempt_logs: list[str] = []
+    container: DockerContainer | None = None
     for _ in range(3):
         used: set[int] = set()
         ports = _cluster_ports(used)
         if len(ports) < size:
             raise RuntimeError("could not find free ports below the ephemeral range")
-        containers = []
+        servers = [
+            f"{server} --port {port} --cluster-enabled yes "
+            f"--cluster-config-file /tmp/nodes-{port}.conf "
+            "--cluster-announce-ip 127.0.0.1 --appendonly no --save '' &"
+            for port in ports
+        ]
+        container = DockerContainer(
+            _IMAGES[backend],
+            # DockerContainer declares command: str; the daemon shellword-splits
+            # it, and shlex quoting survives that parsing.
+            command=f"sh -c {shlex.quote(chr(10).join(servers) + chr(10) + 'wait')}",
+        )
         for port in ports:
-            container = DockerContainer(
-                _IMAGES[backend],
-                command=(
-                    f"{server} --port {port} --cluster-enabled yes --cluster-config-file /tmp/nodes-{port}.conf "
-                    "--cluster-announce-ip 127.0.0.1 --appendonly no --save '' --loglevel verbose"
-                ),
-            ).with_kwargs(network_mode="host")
+            container.with_bind_ports(port, port)
+        try:
             container.start()
-            containers.append(container)
+        except Exception as err:  # noqa: BLE001  retry with other ports
+            container = None
+            last_error = err
+            continue
         try:
             for port in ports:
                 _wait_port("127.0.0.1", port)
-        except TimeoutError as err:
+                # PING inside the container too: the mapped port may forward
+                # before the server answers commands (observed on CI runners).
+                result = container.exec([cli, "-p", str(port), "ping"])
+                if result.exit_code != 0:
+                    raise TimeoutError(f"node on port {port} not answering PING: {result.output!r}")
+        except Exception as err:  # noqa: BLE001  any startup failure retries with fresh ports
             # A node may have exited or stalled at startup. Capture BOTH
             # streams (get_logs() -> (stdout, stderr); early redis errors can
             # land on either) and the container state BEFORE tearing the
-            # attempt down — stop(force=True) removes the containers and
-            # with them all evidence.
-            for container in containers:
-                try:
-                    stdout, stderr = container.get_logs()
-                    attempt_logs.append(
-                        f"[stdout]\n{stdout.decode(errors='replace')}\n[stderr]\n{stderr.decode(errors='replace')}"
-                    )
-                except Exception as log_err:  # noqa: BLE001  diagnostics only
-                    attempt_logs.append(f"<logs unavailable: {log_err!r}>")
-                try:
-                    info = container.get_container_info()
-                    state = info.State if info is not None else None
-                    attempt_logs.append(f"[state] {state}")
-                except Exception as log_err:  # noqa: BLE001  diagnostics only
-                    attempt_logs.append(f"<state unavailable: {log_err!r}>")
-                try:
-                    container.stop(force=True)
-                except Exception:  # noqa: BLE001, S110  best-effort cleanup
-                    pass
-            last_error = err
+            # attempt down — stop(force=True) removes the container and with
+            # it all evidence.
+            try:
+                stdout, stderr = container.get_logs()
+                attempt_logs.append(
+                    f"[stdout]\n{stdout.decode(errors='replace')}\n[stderr]\n{stderr.decode(errors='replace')}"
+                )
+            except Exception as log_err:  # noqa: BLE001  diagnostics only
+                attempt_logs.append(f"<logs unavailable: {log_err!r}>")
+            try:
+                info = container.get_container_info()
+                state = info.State if info is not None else None
+                attempt_logs.append(f"[state] {state}")
+            except Exception as log_err:  # noqa: BLE001  diagnostics only
+                attempt_logs.append(f"<state unavailable: {log_err!r}>")
+            try:
+                container.stop(force=True)
+            except Exception:  # noqa: BLE001, S110  best-effort cleanup
+                pass
+            container = None
+            last_error = last_error or err
             continue
-        _CONTAINERS.extend(containers)
+        _CONTAINERS.append(container)
 
-        node0 = containers[0]
+        node_cli = [cli, "-p", str(ports[0])]
         addresses = " ".join(f"127.0.0.1:{p}" for p in ports)
-        result = None
+        result = container.exec(node_cli + ["--cluster", "create", *addresses.split(), "--cluster-yes"])
         for _ in range(30):
-            result = node0.exec([cli, "--cluster", "create", *addresses.split(), "--cluster-yes"])
             if result.exit_code == 0:
                 break
             time.sleep(1.0)
+            result = container.exec(node_cli + ["--cluster", "create", *addresses.split(), "--cluster-yes"])
         if result is None or result.exit_code != 0:
             detail = result.output.decode(errors="replace") if result is not None else "no exec result captured"
             raise RuntimeError(f"cluster create failed: {detail}")
@@ -250,7 +279,7 @@ def _start_cluster(backend: str, size: int = 3) -> str:
         # probe all nodes, and gossip state can lag the create on the non-seed nodes.
         checks: list = []
         for _ in range(60):
-            checks = [node0.exec([cli, "-p", str(p), "cluster", "info"]) for p in ports]
+            checks = [container.exec([cli, "-p", str(p), "cluster", "info"]) for p in ports]
             if all(b"cluster_state:ok" in c.output for c in checks):
                 return " ".join(f"127.0.0.1:{p}" for p in ports)
         raise RuntimeError(f"cluster did not converge: {[c.output.decode(errors='replace') for c in checks]}")
