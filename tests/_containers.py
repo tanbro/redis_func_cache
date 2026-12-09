@@ -198,7 +198,7 @@ def _start_cluster(backend: str, size: int = 3) -> str:
                 _IMAGES[backend],
                 command=(
                     f"{server} --port {port} --cluster-enabled yes --cluster-config-file /tmp/nodes-{port}.conf "
-                    "--cluster-announce-ip 127.0.0.1 --appendonly no --save ''"
+                    "--cluster-announce-ip 127.0.0.1 --appendonly no --save '' --loglevel verbose"
                 ),
             ).with_kwargs(network_mode="host")
             container.start()
@@ -207,14 +207,25 @@ def _start_cluster(backend: str, size: int = 3) -> str:
             for port in ports:
                 _wait_port("127.0.0.1", port)
         except TimeoutError as err:
-            # A node likely exited at startup (e.g. its port was taken).
-            # Capture the node logs BEFORE tearing the attempt down —
-            # stop(force=True) removes the containers and with them the logs.
+            # A node may have exited or stalled at startup. Capture BOTH
+            # streams (get_logs() -> (stdout, stderr); early redis errors can
+            # land on either) and the container state BEFORE tearing the
+            # attempt down — stop(force=True) removes the containers and
+            # with them all evidence.
             for container in containers:
                 try:
-                    attempt_logs.append(container.get_logs()[0].decode(errors="replace"))
+                    stdout, stderr = container.get_logs()
+                    attempt_logs.append(
+                        f"[stdout]\n{stdout.decode(errors='replace')}\n[stderr]\n{stderr.decode(errors='replace')}"
+                    )
                 except Exception as log_err:  # noqa: BLE001  diagnostics only
                     attempt_logs.append(f"<logs unavailable: {log_err!r}>")
+                try:
+                    info = container.get_container_info()
+                    state = info.State if info is not None else None
+                    attempt_logs.append(f"[state] {state}")
+                except Exception as log_err:  # noqa: BLE001  diagnostics only
+                    attempt_logs.append(f"<state unavailable: {log_err!r}>")
                 try:
                     container.stop(force=True)
                 except Exception:  # noqa: BLE001, S110  best-effort cleanup
