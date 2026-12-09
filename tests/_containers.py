@@ -123,12 +123,15 @@ def _start_standalone(backend: str) -> str:
         # just a listening socket: the docker port forwarder binds the mapped
         # host port before the server is up (observed on CI runners), so
         # _wait_port alone can pass while the server still refuses commands.
+        result = None
         for _ in range(30):
             result = container.exec([cli, "-p", "6379", "ping"])
             if result.exit_code == 0:
                 return f"redis://{host}:{port}"
             time.sleep(0.5)
-        last_error = RuntimeError(f"standalone server not answering PING after 15s: {result.output!r}")
+        last_error = RuntimeError(
+            f"standalone server not answering PING after 15s: {(result.output if result is not None else b'')!r}"
+        )
     raise RuntimeError("could not start the standalone server after 5 attempts") from last_error
 
 
