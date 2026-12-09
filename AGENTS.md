@@ -66,9 +66,6 @@ uv run pytest -xv --cov             # test servers come from testcontainers (tes
 FUNC_CACHE_TEST_BACKEND=redis|valkey|glide uv run pytest  # bind another client family; each family runs the FULL suite against its own server — never assume families are isomorphic
 bash tests/run.sh                   # full matrix (Python version × backend)
 cd docker && docker compose up -d   # manylinux runner only (mounts /var/run/docker.sock)
-uv run ruff check --fix && uv run ruff format
-uv run mypy
-uv run pre-commit run -a
 ```
 
 - `uv run --python X` rebuilds `.venv` without optional extras; follow it with
