@@ -46,7 +46,19 @@ runs:
       env:
         SETUPTOOLS_SCM_PRETEND_VERSION: "0"
       shell: bash
-      run: uv sync --all-extras --no-dev --group test
+      run: |
+        # The glide extra carries no environment markers on purpose (a bare
+        # install fails loudly where wheels are missing), so --all-extras
+        # cannot be used on interpreters without glide wheels. On those, sync
+        # every extra except glide/glide-sync; the glide-dependent tests skip
+        # on their own when the client library is absent.
+        extras="--all-extras"
+        if [[ "${{ inputs.python-version }}" == 3.15* ]]; then
+          extras="--extra redis --extra hiredis --extra valkey --extra bson \
+            --extra cbor --extra cloudpickle --extra dill --extra msgpack \
+            --extra pygments --extra yaml"
+        fi
+        uv sync --no-dev --group test ${extras}
 
     - name: Run tests
       shell: bash
