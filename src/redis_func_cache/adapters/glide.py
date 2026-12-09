@@ -235,18 +235,18 @@ def matches(client: Any) -> bool:
 def create_adapter(client: Any) -> SyncAdapter | AsyncAdapter:
     """Build the nature-matching adapter for a valkey-glide client."""
     try:
-        from glide import GlideClient, GlideClusterClient
+        import glide
     except ImportError:  # pragma: no cover - glide extra not installed
         pass
     else:
-        if isinstance(client, (GlideClient, GlideClusterClient)):
+        if isinstance(client, (glide.GlideClient, glide.GlideClusterClient)):
             return AsyncGlideAdapter(client)
     try:
-        from glide_sync import GlideClient, GlideClusterClient
+        import glide_sync
     except ImportError:  # pragma: no cover - glide-sync extra not installed
         pass
     else:
-        if isinstance(client, (GlideClient, GlideClusterClient)):
+        if isinstance(client, (glide_sync.GlideClient, glide_sync.GlideClusterClient)):
             return GlideAdapter(client)
     # Capability fallback (see ``matches``): the client's nature decides.
     if getattr(client, "is_async", False):

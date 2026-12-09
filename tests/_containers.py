@@ -155,10 +155,12 @@ def _start_cluster(backend: str, size: int = 3) -> str:
             break
         time.sleep(1.0)
     if result is None or result.exit_code != 0:
-        raise RuntimeError(f"cluster create failed: {result.output.decode(errors='replace')}")
+        detail = result.output.decode(errors="replace") if result is not None else "no exec result captured"
+        raise RuntimeError(f"cluster create failed: {detail}")
 
     # Wait until EVERY node reports a healthy cluster: clients (notably glide)
     # probe all nodes, and gossip state can lag the create on the non-seed nodes.
+    checks: list = []
     for _ in range(60):
         checks = [node0.exec([cli, "-p", str(p), "cluster", "info"]) for p in ports]
         if all(b"cluster_state:ok" in c.output for c in checks):
@@ -173,6 +175,7 @@ def start_servers(backend: str | None = None) -> tuple[str, str | None]:
     family's client library is missing, returns empty markers without
     starting anything — the session is skipped by ``tests/conftest.py``.
     """
+    backend = "" if backend is None else backend.strip().lower()
     backend = (backend or getenv("FUNC_CACHE_TEST_BACKEND", "redis")).strip().lower()
     if backend not in _IMAGES:
         raise ValueError(f"FUNC_CACHE_TEST_BACKEND must be 'redis', 'valkey' or 'glide', got {backend!r}")

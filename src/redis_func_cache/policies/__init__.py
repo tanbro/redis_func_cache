@@ -574,7 +574,9 @@ class Policy:
         removed = 0
         cursor: int | str | bytes = 0
         while True:
-            cursor, removed_in_chunk = script(keys=(index_key, value_key), args=(cursor, batch_size))
+            cursor, removed_in_chunk = cast(
+                "tuple[HashValue, int]", script(keys=(index_key, value_key), args=(cursor, batch_size))
+            )
             removed += removed_in_chunk
             if cursor in (0, b"0", "0"):
                 return removed
@@ -617,7 +619,9 @@ class Policy:
         removed = 0
         cursor: int | str | bytes = 0
         while True:
-            cursor, removed_in_chunk = await script(keys=(index_key, value_key), args=(cursor, batch_size))
+            cursor, removed_in_chunk = cast(
+                "tuple[HashValue, int]", await script(keys=(index_key, value_key), args=(cursor, batch_size))
+            )
             removed += removed_in_chunk
             if cursor in (0, b"0", "0"):
                 return removed

@@ -148,11 +148,11 @@ if TYPE_CHECKING:  # pragma: no cover
 
         def copy(self) -> HashObjectProto: ...
 
-    SyncClient: TypeAlias = RedisSync | RedisClusterSync | ValkeySync | ValkeyClusterSync | GlideSync | GlideClusterSync
+    SyncClient: TypeAlias = RedisSync | RedisClusterSync | ValkeySync | ValkeyClusterSync | GlideSync | GlideClusterSync  # pyright: ignore[reportPossiblyUnboundVariable]
     """A synchronous client of any supported family: standalone or cluster, redis-py, valkey-py, valkey-glide."""
 
     AsyncClient: TypeAlias = (
-        RedisAsync | RedisClusterAsync | ValkeyAsync | ValkeyClusterAsync | GlideAsync | GlideClusterAsync
+        RedisAsync | RedisClusterAsync | ValkeyAsync | ValkeyClusterAsync | GlideAsync | GlideClusterAsync  # pyright: ignore[reportPossiblyUnboundVariable]
     )
     """An asynchronous client of any supported family.
 
@@ -160,48 +160,48 @@ if TYPE_CHECKING:  # pragma: no cover
     """
 
     Client: TypeAlias = (
-        RedisSync
-        | RedisClusterSync
-        | ValkeySync
-        | ValkeyClusterSync
-        | GlideSync
-        | GlideClusterSync
-        | RedisAsync
-        | RedisClusterAsync
-        | ValkeyAsync
-        | ValkeyClusterAsync
-        | GlideAsync
-        | GlideClusterAsync
+        RedisSync  # pyright: ignore[reportPossiblyUnboundVariable]
+        | RedisClusterSync  # pyright: ignore[reportPossiblyUnboundVariable]
+        | ValkeySync  # pyright: ignore[reportPossiblyUnboundVariable]
+        | ValkeyClusterSync  # pyright: ignore[reportPossiblyUnboundVariable]
+        | GlideSync  # pyright: ignore[reportPossiblyUnboundVariable]
+        | GlideClusterSync  # pyright: ignore[reportPossiblyUnboundVariable]
+        | RedisAsync  # pyright: ignore[reportPossiblyUnboundVariable]
+        | RedisClusterAsync  # pyright: ignore[reportPossiblyUnboundVariable]
+        | ValkeyAsync  # pyright: ignore[reportPossiblyUnboundVariable]
+        | ValkeyClusterAsync  # pyright: ignore[reportPossiblyUnboundVariable]
+        | GlideAsync  # pyright: ignore[reportPossiblyUnboundVariable]
+        | GlideClusterAsync  # pyright: ignore[reportPossiblyUnboundVariable]
     )
     """A client of any supported family, of either nature:
     what the cache facade (:class:`.RedisFuncCache`) takes, as an instance or from its ``factory``."""
 
-    SyncAdapter: TypeAlias = RedisAdapter | ValkeyAdapter | GlideAdapter
+    SyncAdapter: TypeAlias = RedisAdapter | ValkeyAdapter | GlideAdapter  # pyright: ignore[reportPossiblyUnboundVariable]
     """A synchronous adapter of any supported family.
 
     The complete IO surface the core uses: ``register_script``, ``scan_iter``, ``delete``, ``unlink``, ``scard``, ``zcard``. Everything else is server-side Lua.
     """
 
-    AsyncAdapter: TypeAlias = AsyncRedisAdapter | AsyncValkeyAdapter | AsyncGlideAdapter
+    AsyncAdapter: TypeAlias = AsyncRedisAdapter | AsyncValkeyAdapter | AsyncGlideAdapter  # pyright: ignore[reportPossiblyUnboundVariable]
     """An asynchronous adapter of any supported family.
 
     Async counterpart of :data:`SyncAdapter`.
     """
 
     Adapter: TypeAlias = (
-        RedisAdapter | ValkeyAdapter | GlideAdapter | AsyncRedisAdapter | AsyncValkeyAdapter | AsyncGlideAdapter
+        RedisAdapter | ValkeyAdapter | GlideAdapter | AsyncRedisAdapter | AsyncValkeyAdapter | AsyncGlideAdapter  # pyright: ignore[reportPossiblyUnboundVariable]
     )
     """An adapter of either nature: what :func:`redis_func_cache.adapters.resolve`
     returns."""
 
-    SyncCacheScript: TypeAlias = RedisScript | ValkeyScript | GlideScript
+    SyncCacheScript: TypeAlias = RedisScript | ValkeyScript | GlideScript  # pyright: ignore[reportPossiblyUnboundVariable]
     """A registered Lua script to call without awaiting.
 
     What a :data:`SyncAdapter` returns from ``register_script``: invoked with keyword-only ``keys`` / ``args``.
     The result shape is script-specific — the get/put scripts yield the encoded value (or ``None``), the vacuum script yields a ``(cursor, removed)`` pair — so callers narrow via :func:`typing.cast`.
     """
 
-    AsyncCacheScript: TypeAlias = RedisAsyncScript | ValkeyAsyncScript | AsyncGlideScript
+    AsyncCacheScript: TypeAlias = RedisAsyncScript | ValkeyAsyncScript | AsyncGlideScript  # pyright: ignore[reportPossiblyUnboundVariable]
     """A registered Lua script returning an awaitable.
 
     Async counterpart of :data:`SyncCacheScript`.
