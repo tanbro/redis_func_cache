@@ -136,6 +136,23 @@ def _start_standalone(backend: str) -> str:
     raise RuntimeError("could not start the standalone server after 5 attempts") from last_error
 
 
+def _wildcard_free(port: int) -> bool:
+    """Whether neither the wildcard nor the loopback address holds ``port``.
+
+    ``_port_free`` only probes the loopback, but a host-networked server binds
+    the wildcard address: a service already listening on ``0.0.0.0:port`` makes
+    the server's bind fail even though the loopback probe reported the port
+    free (observed on GitHub runners).
+    """
+    for addr in ("0.0.0.0", "127.0.0.1"):
+        with socket.socket() as s:
+            try:
+                s.bind((addr, port))
+            except OSError:
+                return False
+    return True
+
+
 def _cluster_ports(used: set[int]) -> list[int]:
     """Pick ``size`` free cluster ports below the ephemeral range.
 
@@ -144,14 +161,23 @@ def _cluster_ports(used: set[int]) -> list[int]:
     outbound connections in the check-to-bind window, so the host-networked
     server can find its port taken at startup and exit. Ports below
     ``ip_local_port_range`` are never used for that, and +10000 keeps the
-    cluster bus below it too.
+    cluster bus below it too. Both the client and the bus port are probed on
+    the wildcard address as well (see ``_wildcard_free``).
     """
     ports = []
-    for _ in range(3):
+    for _ in range(20):
         port = random.randrange(12000, 20000)
-        if port not in used and _port_free(port) and _port_free(port + 10000):
+        if (
+            port not in used
+            and _port_free(port)
+            and _port_free(port + 10000)
+            and _wildcard_free(port)
+            and _wildcard_free(port + 10000)
+        ):
             used.add(port)
             ports.append(port)
+        if len(ports) == 3:
+            break
     return ports
 
 
@@ -160,6 +186,7 @@ def _start_cluster(backend: str, size: int = 3) -> str:
     server, cli = _server_and_cli(backend)
     last_error: Exception | None = None
     containers: list[DockerContainer] = []
+    attempt_logs: list[str] = []
     for _ in range(3):
         used: set[int] = set()
         ports = _cluster_ports(used)
@@ -180,9 +207,14 @@ def _start_cluster(backend: str, size: int = 3) -> str:
             for port in ports:
                 _wait_port("127.0.0.1", port)
         except TimeoutError as err:
-            # A node likely exited at startup (e.g. its port was taken);
-            # tear this attempt down and retry with fresh ports.
+            # A node likely exited at startup (e.g. its port was taken).
+            # Capture the node logs BEFORE tearing the attempt down —
+            # stop(force=True) removes the containers and with them the logs.
             for container in containers:
+                try:
+                    attempt_logs.append(container.get_logs()[0].decode(errors="replace"))
+                except Exception as log_err:  # noqa: BLE001  diagnostics only
+                    attempt_logs.append(f"<logs unavailable: {log_err!r}>")
                 try:
                     container.stop(force=True)
                 except Exception:  # noqa: BLE001, S110  best-effort cleanup
@@ -211,7 +243,7 @@ def _start_cluster(backend: str, size: int = 3) -> str:
             if all(b"cluster_state:ok" in c.output for c in checks):
                 return " ".join(f"127.0.0.1:{p}" for p in ports)
         raise RuntimeError(f"cluster did not converge: {[c.output.decode(errors='replace') for c in checks]}")
-    logs = "\n".join(c.get_logs()[0].decode(errors="replace") for c in containers)
+    logs = "\n".join(attempt_logs) or "<no logs captured>"
     raise RuntimeError(f"could not start the cluster after 3 attempts: {last_error}\n{logs}") from last_error
 
 
