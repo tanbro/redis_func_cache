@@ -1,0 +1,15 @@
+# ty configuration (https://docs.astral.sh/ty/).
+# Anything not set here falls back to sensible defaults: the project root
+# (this file's directory), the discovered `.venv`, and the minimum Python
+# from `project.requires-python` (3.10) as the target version.
+
+[src]
+# src-layout: make first-party imports resolvable for bare `ty check` runs.
+include = ["src", "tests"]
+
+[rules]
+# The client-family imports carry `# ty: ignore[import-not-found]` for
+# environments without the matching extra; where the extra IS installed the
+# suppression is unused. Rather than churning the comments per environment,
+# don't fail on unused suppressions (Issue 20: declared by-design permissive).
+unused-ignore-comment = "ignore"
