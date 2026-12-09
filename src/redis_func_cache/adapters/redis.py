@@ -14,7 +14,7 @@ inside each command), so the backend adds nothing on top.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import redis.asyncio.client
 import redis.asyncio.cluster
@@ -25,12 +25,12 @@ if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import AsyncIterator, Iterator
 
     from ..typing import (
-        AsyncBackendProto,
-        AsyncCacheScriptProto,
-        CacheScriptProto,
+        AsyncBackendT,
+        AsyncCacheScriptT,
         KeyNameT,
         ScriptTextT,
-        SyncBackendProto,
+        SyncBackendT,
+        SyncCacheScriptT,
     )
 
 __all__ = ("AsyncRedisBackend", "RedisBackend")
@@ -41,12 +41,12 @@ class RedisBackend:
 
     __slots__ = ("__weakref__", "_client")
 
-    is_async = False
+    is_async: Literal[False] = False
 
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    def register_script(self, script: ScriptTextT) -> CacheScriptProto:
+    def register_script(self, script: ScriptTextT) -> SyncCacheScriptT:
         return self._client.register_script(script)
 
     def scan_iter(self, *, match: str) -> Iterator[KeyNameT]:
@@ -70,12 +70,12 @@ class AsyncRedisBackend:
 
     __slots__ = ("__weakref__", "_client")
 
-    is_async = True
+    is_async: Literal[True] = True
 
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    def register_script(self, script: ScriptTextT) -> AsyncCacheScriptProto:
+    def register_script(self, script: ScriptTextT) -> AsyncCacheScriptT:
         return self._client.register_script(script)
 
     def scan_iter(self, *, match: str) -> AsyncIterator[KeyNameT]:
@@ -109,7 +109,7 @@ def matches(client: Any) -> bool:
     )
 
 
-def create_backend(client: Any) -> SyncBackendProto | AsyncBackendProto:
+def create_backend(client: Any) -> SyncBackendT | AsyncBackendT:
     """Build the nature-matching backend for a redis-py client."""
     if isinstance(client, (redis.asyncio.client.Redis, redis.asyncio.cluster.RedisCluster)):
         return AsyncRedisBackend(client)

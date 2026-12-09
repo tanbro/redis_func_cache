@@ -11,7 +11,7 @@ in ``tests/_catches.py``).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import valkey.asyncio.client
 import valkey.asyncio.cluster
@@ -22,12 +22,12 @@ if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import AsyncIterator, Iterator
 
     from ..typing import (
-        AsyncBackendProto,
-        AsyncCacheScriptProto,
-        CacheScriptProto,
+        AsyncBackendT,
+        AsyncCacheScriptT,
         KeyNameT,
         ScriptTextT,
-        SyncBackendProto,
+        SyncBackendT,
+        SyncCacheScriptT,
     )
 
 __all__ = ("AsyncValkeyBackend", "ValkeyBackend")
@@ -38,12 +38,12 @@ class ValkeyBackend:
 
     __slots__ = ("__weakref__", "_client")
 
-    is_async = False
+    is_async: Literal[False] = False
 
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    def register_script(self, script: ScriptTextT) -> CacheScriptProto:
+    def register_script(self, script: ScriptTextT) -> SyncCacheScriptT:
         return self._client.register_script(script)
 
     def scan_iter(self, *, match: str) -> Iterator[KeyNameT]:
@@ -67,12 +67,12 @@ class AsyncValkeyBackend:
 
     __slots__ = ("__weakref__", "_client")
 
-    is_async = True
+    is_async: Literal[True] = True
 
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    def register_script(self, script: ScriptTextT) -> AsyncCacheScriptProto:
+    def register_script(self, script: ScriptTextT) -> AsyncCacheScriptT:
         return self._client.register_script(script)
 
     def scan_iter(self, *, match: str) -> AsyncIterator[KeyNameT]:
@@ -106,7 +106,7 @@ def matches(client: Any) -> bool:
     )
 
 
-def create_backend(client: Any) -> SyncBackendProto | AsyncBackendProto:
+def create_backend(client: Any) -> SyncBackendT | AsyncBackendT:
     """Build the nature-matching backend for a valkey-py client."""
     if isinstance(client, (valkey.asyncio.client.Valkey, valkey.asyncio.cluster.ValkeyCluster)):
         return AsyncValkeyBackend(client)

@@ -1,8 +1,8 @@
 """Adapters: the single seam between the library core and client libraries.
 
 Every client the user supplies is resolved exactly once, at the cache facade
-boundary, into a :class:`~redis_func_cache.typing.SyncBackendProto` /
-:class:`~redis_func_cache.typing.AsyncBackendProto` — the object the rest of
+boundary, into a :class:`~redis_func_cache.typing.SyncBackendT` /
+:class:`~redis_func_cache.typing.AsyncBackendT` — the object the rest of
 the library (policies, keying, scripts) talks to. The core never imports a
 client library at runtime; only the adapter modules do, and each one is
 optional: a family participates in resolution only if its client library is
@@ -18,16 +18,16 @@ the lifetime of the client, matching the per-client script caching contract.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from weakref import WeakKeyDictionary
 
 __all__ = ("BACKEND_ERRORS", "resolve", "resolve_async", "resolve_sync")
 
 if TYPE_CHECKING:  # pragma: no cover
-    from ..typing import AsyncBackendProto, BackendProto, SyncBackendProto
+    from ..typing import AsyncBackendT, SyncBackendT
 
     FamilyMatcher = Callable[[Any], bool]
-    FamilyFactory = Callable[[Any], BackendProto]
+    FamilyFactory = Callable[[Any], SyncBackendT | AsyncBackendT]
 
 
 def _installed_error_types() -> tuple[type[Exception], ...]:
@@ -108,7 +108,7 @@ def _unsupported_message(client: Any) -> str:
 
 # --- resolution ----------------------------------------------------------------
 
-_BACKENDS: WeakKeyDictionary[Any, BackendProto] = WeakKeyDictionary()
+_BACKENDS: WeakKeyDictionary[Any, SyncBackendT | AsyncBackendT] = WeakKeyDictionary()
 """Memoizes the backend built for each client instance.
 
 Keyed weakly so backends never outlive the client they wrap — the same
@@ -116,7 +116,7 @@ lifetime contract the per-client script caches follow.
 """
 
 
-def resolve(client: Any) -> BackendProto:
+def resolve(client: Any) -> SyncBackendT | AsyncBackendT:
     """Resolve a user-supplied client into the family-matching backend.
 
     Args:
@@ -147,7 +147,7 @@ def resolve(client: Any) -> BackendProto:
     return backend
 
 
-def resolve_sync(client: Any, *, reason: str = "Expected a synchronous redis client") -> SyncBackendProto:
+def resolve_sync(client: Any, *, reason: str = "Expected a synchronous redis client") -> SyncBackendT:
     """Resolve a client and require it to be synchronous.
 
     Args:
@@ -166,12 +166,12 @@ def resolve_sync(client: Any, *, reason: str = "Expected a synchronous redis cli
     backend = resolve(client)
     if backend.is_async:
         raise TypeError(f"{reason}, got {type(client).__name__}")
-    return cast("SyncBackendProto", backend)
+    return backend
 
 
-def resolve_async(client: Any, *, reason: str = "Expected an asynchronous redis client") -> AsyncBackendProto:
+def resolve_async(client: Any, *, reason: str = "Expected an asynchronous redis client") -> AsyncBackendT:
     """Async counterpart of :func:`resolve_sync`; see it for the semantics."""
     backend = resolve(client)
     if not backend.is_async:
         raise TypeError(f"{reason}, got {type(client).__name__}")
-    return cast("AsyncBackendProto", backend)
+    return backend

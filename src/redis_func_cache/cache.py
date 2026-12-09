@@ -29,6 +29,7 @@ from .typing import (
     EncodedT,
     HashValueT,
     RedisAsyncClientT,
+    RedisClientT,
     RedisClientTV,
     RedisSyncClientT,
 )
@@ -136,7 +137,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
         name: str,
         policy: Policy = lru_t_policy,
         *,
-        redis_client: RedisSyncClientT | None = None,
+        redis_client: RedisClientT | None = None,
         factory: Callable[[], RedisClientTV] | None = None,
         maxsize: int = DEFAULT_MAXSIZE,
         ttl: int = DEFAULT_TTL,
@@ -182,12 +183,12 @@ class RedisFuncCache(Generic[RedisClientTV]):
                 This argument may be an already-created Redis client instance (for
                 simple scripts/tests), or ``None`` when a ``factory`` is supplied.
 
-                Examples of a client instance:
-
-                - :class:`redis.Redis`
-                - :class:`redis.asyncio.client.Redis`
-                - :class:`redis.cluster.RedisCluster`
-                - :class:`redis.asyncio.cluster.RedisCluster`
+                A client of any supported family (:mod:`redis`, :mod:`valkey`,
+                :mod:`glide` / :mod:`glide_sync`), standalone or cluster,
+                synchronous or asynchronous. Its nature decides which execution
+                paths are usable: sync methods (:meth:`cache`, :meth:`purge`, ...)
+                need a synchronous client, async ones (:meth:`acache`,
+                :meth:`apurge`, ...) an asynchronous client.
 
                 .. versionchanged:: 0.7
                     Prefer providing a ``factory`` for concurrent/production use;

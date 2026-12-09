@@ -35,12 +35,12 @@ from weakref import WeakKeyDictionary
 
 from .serializers import json_encode
 from .typing import (
-    AsyncBackendProto,
-    AsyncCacheScriptProto,
-    CacheScriptProto,
+    AsyncBackendT,
+    AsyncCacheScriptT,
     EncodableT,
     ScriptTextT,
-    SyncBackendProto,
+    SyncBackendT,
+    SyncCacheScriptT,
 )
 from .utils import read_lua_file
 
@@ -147,9 +147,9 @@ class Scripts(ABC):
 
     def __init__(self) -> None:
         self._registered: WeakKeyDictionary[
-            Any, tuple[CacheScriptProto, CacheScriptProto] | tuple[AsyncCacheScriptProto, AsyncCacheScriptProto]
+            Any, tuple[SyncCacheScriptT, SyncCacheScriptT] | tuple[AsyncCacheScriptT, AsyncCacheScriptT]
         ] = WeakKeyDictionary()
-        self._registered_vacuum: WeakKeyDictionary[Any, CacheScriptProto | AsyncCacheScriptProto] = WeakKeyDictionary()
+        self._registered_vacuum: WeakKeyDictionary[Any, SyncCacheScriptT | AsyncCacheScriptT] = WeakKeyDictionary()
 
     def calc_ext_args(
         self,
@@ -185,14 +185,14 @@ class Scripts(ABC):
         return read_lua_file(self.vacuum_script)
 
     @overload
-    def register_scripts(self, backend: SyncBackendProto) -> tuple[CacheScriptProto, CacheScriptProto]: ...
+    def register_scripts(self, backend: SyncBackendT) -> tuple[SyncCacheScriptT, SyncCacheScriptT]: ...
 
     @overload
-    def register_scripts(self, backend: AsyncBackendProto) -> tuple[AsyncCacheScriptProto, AsyncCacheScriptProto]: ...
+    def register_scripts(self, backend: AsyncBackendT) -> tuple[AsyncCacheScriptT, AsyncCacheScriptT]: ...
 
     def register_scripts(
-        self, backend: SyncBackendProto | AsyncBackendProto
-    ) -> tuple[CacheScriptProto, CacheScriptProto] | tuple[AsyncCacheScriptProto, AsyncCacheScriptProto]:
+        self, backend: SyncBackendT | AsyncBackendT
+    ) -> tuple[SyncCacheScriptT, SyncCacheScriptT] | tuple[AsyncCacheScriptT, AsyncCacheScriptT]:
         """Register the get/put Lua scripts against the given backend.
 
         Registration is a local operation (the script SHA is computed, no
@@ -213,21 +213,19 @@ class Scripts(ABC):
         if registered is None:
             script_texts = self.read_lua_scripts()
             registered = cast(
-                tuple[CacheScriptProto, CacheScriptProto] | tuple[AsyncCacheScriptProto, AsyncCacheScriptProto],
+                tuple[SyncCacheScriptT, SyncCacheScriptT] | tuple[AsyncCacheScriptT, AsyncCacheScriptT],
                 (backend.register_script(script_texts[0]), backend.register_script(script_texts[1])),
             )
             self._registered[backend] = registered
         return registered
 
     @overload
-    def register_vacuum_script(self, backend: SyncBackendProto) -> CacheScriptProto: ...
+    def register_vacuum_script(self, backend: SyncBackendT) -> SyncCacheScriptT: ...
 
     @overload
-    def register_vacuum_script(self, backend: AsyncBackendProto) -> AsyncCacheScriptProto: ...
+    def register_vacuum_script(self, backend: AsyncBackendT) -> AsyncCacheScriptT: ...
 
-    def register_vacuum_script(
-        self, backend: SyncBackendProto | AsyncBackendProto
-    ) -> CacheScriptProto | AsyncCacheScriptProto:
+    def register_vacuum_script(self, backend: SyncBackendT | AsyncBackendT) -> SyncCacheScriptT | AsyncCacheScriptT:
         """Register the vacuum Lua script against the given backend.
 
         Mirrors :meth:`register_scripts`, including the per-backend cache.

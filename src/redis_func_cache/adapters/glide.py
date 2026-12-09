@@ -14,7 +14,7 @@ contract in three places, reconciled here:
 
 - script invocation is ``client.invoke_script(Script(code), keys=..., args=...)``
   instead of ``register_script()`` returning a callable — the adapter wraps
-  both into a ``ScriptProto``-shaped callable;
+  both into a callable with the ``keys=/``args=`` call shape;
 - ``delete`` / ``unlink`` take a single list, not variadic keys;
 - ``scan`` returns ``[cursor, keys]`` (raw reply array) and the cluster client
   uses a stateful ``ClusterScanCursor`` object instead of an integer.
@@ -28,7 +28,7 @@ via :func:`redis_func_cache.adapters._installed_error_types`.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import glide  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 import glide_sync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
@@ -37,11 +37,11 @@ if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import AsyncIterator, Iterator
 
     from ..typing import (
-        AsyncBackendProto,
+        AsyncBackendT,
         EncodableT,
         KeyNameT,
         ScriptTextT,
-        SyncBackendProto,
+        SyncBackendT,
     )
 
 __all__ = ("AsyncGlideBackend", "AsyncGlideScript", "GlideBackend", "GlideScript")
@@ -97,7 +97,7 @@ class GlideBackend:
 
     __slots__ = ("__weakref__", "_client")
 
-    is_async = False
+    is_async: Literal[False] = False
 
     def __init__(self, client: Any) -> None:
         self._client = client
@@ -155,7 +155,7 @@ class AsyncGlideBackend:
 
     __slots__ = ("__weakref__", "_client")
 
-    is_async = True
+    is_async: Literal[True] = True
 
     def __init__(self, client: Any) -> None:
         self._client = client
@@ -216,7 +216,7 @@ def matches(client: Any) -> bool:
     ) or hasattr(type(client), "invoke_script")
 
 
-def create_backend(client: Any) -> SyncBackendProto | AsyncBackendProto:
+def create_backend(client: Any) -> SyncBackendT | AsyncBackendT:
     """Build the nature-matching backend for a valkey-glide client."""
     if isinstance(client, (glide.GlideClient, glide.GlideClusterClient)):
         return AsyncGlideBackend(client)

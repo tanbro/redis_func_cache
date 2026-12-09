@@ -67,7 +67,8 @@ single node. See [Multiple Key Pairs and Cluster](configuration.md#multiple-key-
 ## The backend contract
 
 The library resolves your client once per client instance (weakly cached) into a backend
-implementing `SyncBackendProto` / `AsyncBackendProto` (`redis_func_cache.typing`) —
+(a `RedisBackend` / `ValkeyBackend` / `GlideBackend` or its async sibling; their types
+`SyncBackendT` / `AsyncBackendT` live in `redis_func_cache.typing`) exposing
 `register_script`, `scan_iter`, `delete`, `unlink`, `scard`, `zcard`. That is the library's
 entire IO surface: everything else is server-side Lua. Sync/async detection is capability-based
 (it probes whether the client's command methods are coroutine functions), so it needs no client

@@ -48,7 +48,7 @@ from .utils import b64digest, calculate_callable_fullname
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import AsyncIterator
 
-    from .typing import AsyncBackendProto, KeyNameT, SyncBackendProto
+    from .typing import AsyncBackendT, KeyNameT, SyncBackendT
 
 __all__ = (
     "ClusterMultipleKeying",
@@ -140,9 +140,7 @@ class Keying(ABC):
         k = self.base_key(prefix, name, fn)
         return f"{k}:0", f"{k}:1"
 
-    def iterate_key_pairs(
-        self, backend: SyncBackendProto, prefix: str, name: str
-    ) -> Iterator[tuple[KeyNameT, KeyNameT]]:
+    def iterate_key_pairs(self, backend: SyncBackendT, prefix: str, name: str) -> Iterator[tuple[KeyNameT, KeyNameT]]:
         """Iterate over the ``(index key, value key)`` pairs owned by this policy (sync).
 
         Streams lazily; nothing is materialized. The base implementation yields
@@ -155,12 +153,12 @@ class Keying(ABC):
         yield self.calc_key_pair(prefix, name)
 
     async def aiterate_key_pairs(
-        self, backend: AsyncBackendProto, prefix: str, name: str
+        self, backend: AsyncBackendT, prefix: str, name: str
     ) -> AsyncIterator[tuple[KeyNameT, KeyNameT]]:
         """Async version of :meth:`iterate_key_pairs`."""
         yield self.calc_key_pair(prefix, name)
 
-    def purge_all_pairs(self, backend: SyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
+    def purge_all_pairs(self, backend: SyncBackendT, prefix: str, name: str, batch_size: int = 500) -> int:
         """Delete all Redis keys owned by this policy (sync).
 
         Args:
@@ -174,7 +172,7 @@ class Keying(ABC):
         """
         return backend.delete(*self.calc_key_pair(prefix, name))
 
-    async def apurge_all_pairs(self, backend: AsyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
+    async def apurge_all_pairs(self, backend: AsyncBackendT, prefix: str, name: str, batch_size: int = 500) -> int:
         """Async version of :meth:`purge_all_pairs`."""
         return await backend.delete(*self.calc_key_pair(prefix, name))
 
@@ -225,21 +223,19 @@ class MultipleKeying(Keying):
         return f"{prefix}{name}:{self.key}:{fullname}#{checksum}"
 
     @override
-    def iterate_key_pairs(
-        self, backend: SyncBackendProto, prefix: str, name: str
-    ) -> Iterator[tuple[KeyNameT, KeyNameT]]:
+    def iterate_key_pairs(self, backend: SyncBackendT, prefix: str, name: str) -> Iterator[tuple[KeyNameT, KeyNameT]]:
         for k in backend.scan_iter(match=self._index_pattern(prefix, name)):
             yield k, _hash_key_of(k)
 
     @override
     async def aiterate_key_pairs(
-        self, backend: AsyncBackendProto, prefix: str, name: str
+        self, backend: AsyncBackendT, prefix: str, name: str
     ) -> AsyncIterator[tuple[KeyNameT, KeyNameT]]:
         async for k in backend.scan_iter(match=self._index_pattern(prefix, name)):
             yield k, _hash_key_of(k)
 
     @override
-    def purge_all_pairs(self, backend: SyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
+    def purge_all_pairs(self, backend: SyncBackendT, prefix: str, name: str, batch_size: int = 500) -> int:
         """Enumerate keys with ``SCAN`` and delete them in batches with ``UNLINK``."""
         pat = f"{prefix}{name}:{self.key}:*"
         removed = 0
@@ -254,7 +250,7 @@ class MultipleKeying(Keying):
         return removed
 
     @override
-    async def apurge_all_pairs(self, backend: AsyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
+    async def apurge_all_pairs(self, backend: AsyncBackendT, prefix: str, name: str, batch_size: int = 500) -> int:
         pat = f"{prefix}{name}:{self.key}:*"
         removed = 0
         batch: list[KeyNameT] = []

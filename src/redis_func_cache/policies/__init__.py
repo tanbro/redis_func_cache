@@ -65,16 +65,16 @@ from typing import TYPE_CHECKING, Any, cast
 from ..hashing import Hasher
 from ..keying import Keying
 from ..scripts import Scripts, build_get_args, build_put_args
-from ..typing import AsyncCacheScriptProto, CacheScriptProto, EncodedT
+from ..typing import AsyncCacheScriptT, EncodedT, SyncCacheScriptT
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..typing import (
-        AsyncBackendProto,
+        AsyncBackendT,
         EncodableT,
         HashValueT,
         KeyNameT,
         KeyT,
-        SyncBackendProto,
+        SyncBackendT,
     )
 
 __all__ = ("Policy",)
@@ -190,9 +190,7 @@ class Policy:
         """
         return self.keying.calc_key_pair(prefix, name, fn, args, kwds)
 
-    def iterate_key_pairs(
-        self, backend: SyncBackendProto, prefix: str, name: str
-    ) -> Iterator[tuple[KeyNameT, KeyNameT]]:
+    def iterate_key_pairs(self, backend: SyncBackendT, prefix: str, name: str) -> Iterator[tuple[KeyNameT, KeyNameT]]:
         """Iterate over the (index key, value key) pairs owned by this policy.
 
         The read-only twin of :meth:`purge_all_pairs`: used internally by
@@ -215,7 +213,7 @@ class Policy:
         return self.keying.iterate_key_pairs(backend, prefix, name)
 
     def aiterate_key_pairs(
-        self, backend: AsyncBackendProto, prefix: str, name: str
+        self, backend: AsyncBackendT, prefix: str, name: str
     ) -> AsyncIterator[tuple[KeyNameT, KeyNameT]]:
         """Async version of :meth:`iterate_key_pairs`.
 
@@ -235,7 +233,7 @@ class Policy:
         """
         return self.keying.aiterate_key_pairs(backend, prefix, name)
 
-    def purge_all_pairs(self, backend: SyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
+    def purge_all_pairs(self, backend: SyncBackendT, prefix: str, name: str, batch_size: int = 500) -> int:
         """Purge the cache synchronously. Delegates to :attr:`keying`.
 
         Args:
@@ -252,7 +250,7 @@ class Policy:
         """
         return self.keying.purge_all_pairs(backend, prefix, name, batch_size)
 
-    async def apurge_all_pairs(self, backend: AsyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
+    async def apurge_all_pairs(self, backend: AsyncBackendT, prefix: str, name: str, batch_size: int = 500) -> int:
         """Async version of :meth:`purge_all_pairs`.
 
         Args:
@@ -269,7 +267,7 @@ class Policy:
         """
         return await self.keying.apurge_all_pairs(backend, prefix, name, batch_size)
 
-    def purge_one_pair(self, backend: SyncBackendProto, index_key: KeyNameT, value_key: KeyNameT) -> int:
+    def purge_one_pair(self, backend: SyncBackendT, index_key: KeyNameT, value_key: KeyNameT) -> int:
         """Delete one (index, value) key pair outright.
 
         The granularity counterpart of :meth:`vacuum_one_pair`: where vacuum
@@ -291,7 +289,7 @@ class Policy:
         """
         return backend.unlink(index_key, value_key)
 
-    async def apurge_one_pair(self, backend: AsyncBackendProto, index_key: KeyNameT, value_key: KeyNameT) -> int:
+    async def apurge_one_pair(self, backend: AsyncBackendT, index_key: KeyNameT, value_key: KeyNameT) -> int:
         """Async version of :meth:`purge_one_pair`.
 
         Args:
@@ -306,19 +304,19 @@ class Policy:
         """
         return await backend.unlink(index_key, value_key)
 
-    def _fetch_index_size(self, backend: SyncBackendProto, index_key: KeyNameT) -> int:
+    def _fetch_index_size(self, backend: SyncBackendT, index_key: KeyNameT) -> int:
         """Cardinality of one index structure — ``ZCARD``, or ``SCARD`` for the RR family."""
         if self.scripts.index_structure == "set":
             return backend.scard(index_key)
         return backend.zcard(index_key)
 
-    async def _afetch_index_size(self, backend: AsyncBackendProto, index_key: KeyNameT) -> int:
+    async def _afetch_index_size(self, backend: AsyncBackendT, index_key: KeyNameT) -> int:
         """Async version of :meth:`_fetch_index_size`."""
         if self.scripts.index_structure == "set":
             return await backend.scard(index_key)
         return await backend.zcard(index_key)
 
-    def get_size(self, backend: SyncBackendProto, prefix: str, name: str) -> int:
+    def get_size(self, backend: SyncBackendT, prefix: str, name: str) -> int:
         """Get the number of items in the cache synchronously.
 
         Reports the sum of the index structure cardinalities (``ZCARD``, or
@@ -347,7 +345,7 @@ class Policy:
             for index_key, _ in self.keying.iterate_key_pairs(backend, prefix, name)
         )
 
-    async def aget_size(self, backend: AsyncBackendProto, prefix: str, name: str) -> int:
+    async def aget_size(self, backend: AsyncBackendT, prefix: str, name: str) -> int:
         """Async version of :meth:`get_size`; see it for the size semantics.
 
         Args:
@@ -400,7 +398,7 @@ class Policy:
 
     def get(
         self,
-        backend: SyncBackendProto,
+        backend: SyncBackendT,
         prefix: str,
         name: str,
         fn: Callable | None = None,
@@ -447,7 +445,7 @@ class Policy:
 
     async def aget(
         self,
-        backend: AsyncBackendProto,
+        backend: AsyncBackendT,
         prefix: str,
         name: str,
         fn: Callable | None = None,
@@ -474,7 +472,7 @@ class Policy:
 
     def put(
         self,
-        backend: SyncBackendProto,
+        backend: SyncBackendT,
         prefix: str,
         name: str,
         fn: Callable | None = None,
@@ -532,7 +530,7 @@ class Policy:
 
     async def aput(
         self,
-        backend: AsyncBackendProto,
+        backend: AsyncBackendT,
         prefix: str,
         name: str,
         fn: Callable | None = None,
@@ -564,9 +562,7 @@ class Policy:
 
     # --- maintenance --------------------------------------------------------
 
-    def vacuum_one_pair(
-        self, backend: SyncBackendProto, index_key: KeyNameT, value_key: KeyNameT, batch_size: int
-    ) -> int:
+    def vacuum_one_pair(self, backend: SyncBackendT, index_key: KeyNameT, value_key: KeyNameT, batch_size: int) -> int:
         """Vacuum one (index, value) key pair; see :meth:`vacuum_all_pairs` for the semantics.
 
         .. versionchanged:: 1.0
@@ -581,7 +577,7 @@ class Policy:
             if cursor in (0, b"0", "0"):
                 return removed
 
-    def vacuum_all_pairs(self, backend: SyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
+    def vacuum_all_pairs(self, backend: SyncBackendT, prefix: str, name: str, batch_size: int = 500) -> int:
         """Remove index members whose hash fields have expired ("ghost" entries).
 
         Ghost entries appear when a per-field TTL expires a hash field while the
@@ -608,7 +604,7 @@ class Policy:
         )
 
     async def avacuum_one_pair(
-        self, backend: AsyncBackendProto, index_key: KeyNameT, value_key: KeyNameT, batch_size: int
+        self, backend: AsyncBackendT, index_key: KeyNameT, value_key: KeyNameT, batch_size: int
     ) -> int:
         """Async version of :meth:`vacuum_one_pair`.
 
@@ -624,7 +620,7 @@ class Policy:
             if cursor in (0, b"0", "0"):
                 return removed
 
-    async def avacuum_all_pairs(self, backend: AsyncBackendProto, prefix: str, name: str, batch_size: int = 500) -> int:
+    async def avacuum_all_pairs(self, backend: AsyncBackendT, prefix: str, name: str, batch_size: int = 500) -> int:
         """Async version of :meth:`vacuum_all_pairs`.
 
         Args:
