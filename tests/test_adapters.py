@@ -177,7 +177,7 @@ def test_glide_backend_shape_adaptation(mocker):
 def _glide_sync_config(lazy: bool = False):
     from urllib.parse import urlparse
 
-    from glide_sync import GlideClientConfiguration, NodeAddress
+    from glide_sync import GlideClientConfiguration, NodeAddress  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
     parsed = urlparse(SERVER_URL)
     host = parsed.hostname or "127.0.0.1"
@@ -188,7 +188,7 @@ def _glide_sync_config(lazy: bool = False):
 def _glide_async_config(lazy: bool = False):
     from urllib.parse import urlparse
 
-    from glide import GlideClientConfiguration, NodeAddress
+    from glide import GlideClientConfiguration, NodeAddress  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
     parsed = urlparse(SERVER_URL)
     host = parsed.hostname or "127.0.0.1"
