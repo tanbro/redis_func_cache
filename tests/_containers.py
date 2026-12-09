@@ -24,6 +24,7 @@ started (``tests/conftest.py`` skips the session in that case).
 from __future__ import annotations
 
 import atexit
+import random
 import socket
 import time
 from importlib.util import find_spec
@@ -135,44 +136,83 @@ def _start_standalone(backend: str) -> str:
     raise RuntimeError("could not start the standalone server after 5 attempts") from last_error
 
 
+def _cluster_ports(used: set[int]) -> list[int]:
+    """Pick ``size`` free cluster ports below the ephemeral range.
+
+    ``_free_port`` probes by binding the ephemeral range and releasing — on a
+    busy CI runner the kernel hands those ports out as source ports for
+    outbound connections in the check-to-bind window, so the host-networked
+    server can find its port taken at startup and exit. Ports below
+    ``ip_local_port_range`` are never used for that, and +10000 keeps the
+    cluster bus below it too.
+    """
+    ports = []
+    for _ in range(3):
+        port = random.randrange(12000, 20000)
+        if port not in used and _port_free(port) and _port_free(port + 10000):
+            used.add(port)
+            ports.append(port)
+    return ports
+
+
 def _start_cluster(backend: str, size: int = 3) -> str:
     """Start a cluster of host-networked nodes and form it via ``--cluster create``."""
-    used: set[int] = set()
-    ports = [_free_port(used) for _ in range(size)]
     server, cli = _server_and_cli(backend)
-    for port in ports:
-        container = DockerContainer(
-            _IMAGES[backend],
-            command=(
-                f"{server} --port {port} --cluster-enabled yes --cluster-config-file /tmp/nodes-{port}.conf "
-                "--cluster-announce-ip 127.0.0.1 --appendonly no --save ''"
-            ),
-        ).with_kwargs(network_mode="host")
-        container.start()
-        _CONTAINERS.append(container)
-    for port in ports:
-        _wait_port("127.0.0.1", port)
+    last_error: Exception | None = None
+    containers: list[DockerContainer] = []
+    for _ in range(3):
+        used: set[int] = set()
+        ports = _cluster_ports(used)
+        if len(ports) < size:
+            raise RuntimeError("could not find free ports below the ephemeral range")
+        containers = []
+        for port in ports:
+            container = DockerContainer(
+                _IMAGES[backend],
+                command=(
+                    f"{server} --port {port} --cluster-enabled yes --cluster-config-file /tmp/nodes-{port}.conf "
+                    "--cluster-announce-ip 127.0.0.1 --appendonly no --save ''"
+                ),
+            ).with_kwargs(network_mode="host")
+            container.start()
+            containers.append(container)
+        try:
+            for port in ports:
+                _wait_port("127.0.0.1", port)
+        except TimeoutError as err:
+            # A node likely exited at startup (e.g. its port was taken);
+            # tear this attempt down and retry with fresh ports.
+            for container in containers:
+                try:
+                    container.stop(force=True)
+                except Exception:  # noqa: BLE001, S110  best-effort cleanup
+                    pass
+            last_error = err
+            continue
+        _CONTAINERS.extend(containers)
 
-    node0 = _CONTAINERS[-len(ports)]
-    addresses = " ".join(f"127.0.0.1:{p}" for p in ports)
-    result = None
-    for _ in range(30):
-        result = node0.exec([cli, "--cluster", "create", *addresses.split(), "--cluster-yes"])
-        if result.exit_code == 0:
-            break
-        time.sleep(1.0)
-    if result is None or result.exit_code != 0:
-        detail = result.output.decode(errors="replace") if result is not None else "no exec result captured"
-        raise RuntimeError(f"cluster create failed: {detail}")
+        node0 = containers[0]
+        addresses = " ".join(f"127.0.0.1:{p}" for p in ports)
+        result = None
+        for _ in range(30):
+            result = node0.exec([cli, "--cluster", "create", *addresses.split(), "--cluster-yes"])
+            if result.exit_code == 0:
+                break
+            time.sleep(1.0)
+        if result is None or result.exit_code != 0:
+            detail = result.output.decode(errors="replace") if result is not None else "no exec result captured"
+            raise RuntimeError(f"cluster create failed: {detail}")
 
-    # Wait until EVERY node reports a healthy cluster: clients (notably glide)
-    # probe all nodes, and gossip state can lag the create on the non-seed nodes.
-    checks: list = []
-    for _ in range(60):
-        checks = [node0.exec([cli, "-p", str(p), "cluster", "info"]) for p in ports]
-        if all(b"cluster_state:ok" in c.output for c in checks):
-            return " ".join(f"127.0.0.1:{p}" for p in ports)
-    raise RuntimeError(f"cluster did not converge: {[c.output.decode(errors='replace') for c in checks]}")
+        # Wait until EVERY node reports a healthy cluster: clients (notably glide)
+        # probe all nodes, and gossip state can lag the create on the non-seed nodes.
+        checks: list = []
+        for _ in range(60):
+            checks = [node0.exec([cli, "-p", str(p), "cluster", "info"]) for p in ports]
+            if all(b"cluster_state:ok" in c.output for c in checks):
+                return " ".join(f"127.0.0.1:{p}" for p in ports)
+        raise RuntimeError(f"cluster did not converge: {[c.output.decode(errors='replace') for c in checks]}")
+    logs = "\n".join(c.get_logs()[0].decode(errors="replace") for c in containers)
+    raise RuntimeError(f"could not start the cluster after 3 attempts: {last_error}\n{logs}") from last_error
 
 
 def start_servers(backend: str | None = None) -> tuple[str, str | None]:
