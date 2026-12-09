@@ -39,9 +39,11 @@ client extra raises `ImportError` at first use, and an unsupported client object
 
 The `glide` extra installs both official GLIDE bindings — the async `valkey-glide` (import
 module `glide`) and the sync `valkey-glide-sync` (import module `glide_sync`), side by side on
-one Rust core. Their wheels cover macOS and Linux on Python 3.9–3.14 only, so the extra carries
-matching environment markers: on platforms without wheels it installs nothing, and a glide
-backend test run skips itself (`tests/conftest.py`).
+one Rust core. Their wheels cover macOS and Linux on Python ≤ 3.14 only, and the extra carries
+**no environment markers** on purpose: on platforms or interpreters without wheels the install
+fails loudly, which is the intended signal — silently installing nothing would look like success
+and blow up at first use. (The test suite handles the gap the other way round: when the selected
+family's client library is absent, the session skips itself, `tests/conftest.py`.)
 
 ## Server feature requirements
 
