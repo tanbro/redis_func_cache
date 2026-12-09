@@ -30,7 +30,7 @@ fi
 # lint 与静态类型检查已收口到 pre-commit（见 .pre-commit-config.yaml），
 # 由 CI 的 lint job 全量执行；本脚本只负责多版本 pytest。
 
-read -r -a PYTHON_LIST <<< "${PYTHON_LIST:-3.11 3.12 3.13 3.14 3.15}"
+read -r -a PYTHON_LIST <<< "${PYTHON_LIST:-3.10 3.15}"
 read -r -a BACKEND_LIST <<< "${BACKEND_LIST:-redis valkey glide}"
 for PYTHON in "${PYTHON_LIST[@]}"; do
     # 各版本固定独立路径，配合容器里的 volume 跨次运行增量复用

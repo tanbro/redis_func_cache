@@ -58,6 +58,8 @@ We welcome feature requests and suggestions. To propose an enhancement:
 
    The minimum required Python version is 3.10.
 
+   The `dev` group installs only the test dependencies. To build the documentation locally, add the docs group: `uv sync --all-extras --dev --group docs` (ReadTheDocs does the same on its side).
+
    Install the [pre-commit][] hooks:
 
    ```bash
@@ -86,7 +88,7 @@ cd docker
 docker compose run --rm unittest
 ```
 
-It runs the full matrix (Python 3.11–3.15 × backend family) via `tests/run.sh` and propagates the exit code. The runner container mounts the host Docker socket, so the testcontainers-managed servers start on the host Docker daemon and are reachable from the container (`network_mode: host`).
+It runs the full matrix (the declared Python bounds, 3.10 and 3.15 — mirroring CI — × client family; override with `PYTHON_LIST`/`BACKEND_LIST`) via `tests/run.sh` and propagates the exit code. The runner container mounts the host Docker socket, so the testcontainers-managed servers start on the host Docker daemon and are reachable from the container (`network_mode: host`).
 
 The test container uses `uv run --frozen`, which installs dependencies strictly from `uv.lock` and never updates it. Note that `uv.lock` is **not** tracked in SCM (`*.lock` is gitignored), so:
 
@@ -104,29 +106,29 @@ The container mounts named volumes for the uv download cache and the per-version
 We use several tools to maintain code quality:
 
 - **Ruff**: For linting and formatting. Check <https://docs.astral.sh/ruff/> for more details.
-- **MyPy**: For static type checking. Check <https://mypy.readthedocs.io/en/stable/> for more details.
+- **ty** (pre-commit hook) and **mypy** / **pyright** (CI static checks): for static type checking.
 - **Pre-commit hooks**: To automatically check code before committing. Check <https://pre-commit.com/> for more details.
 
 Some hooks are `language: system` and invoke external tools, so besides the Python toolchain above you also need:
 
-- **[uv][]**: runs the `mypy` hook inside the project environment, so the type checker sees exactly the locked dependencies (no shadow `additional_dependencies` to keep in sync).
 - **Node.js / npx**: the `prettier` hook runs via `npx` (any recent Node LTS works; it downloads prettier on first use).
 - **lua-language-server**: the `luals` hook statically checks the Lua scripts against `src/redis_func_cache/lua/.luarc.json` and the Redis type stubs in `src/redis_func_cache/lua/meta/` (both are development-only files and are excluded from the built wheel/sdist).
 
-You should install them before making changes. The same suite runs in CI as the the `pre-commit` job of the [Python package workflow](https://github.com/tanbro/redis_func_cache/blob/main/.github/workflows/python-package.yml), so a commit that bypasses the local hooks will be caught there.
+You should install them before making changes. The same suite runs in CI as the `static-check` job of the [quality gates workflow](https://github.com/tanbro/redis_func_cache/blob/main/.github/workflows/quality-gates.yml) (pre-commit, mypy and pyright in one job), so a commit that bypasses the local hooks will be caught there.
 
 To run checks manually:
 
 ```bash
-# Run all pre-commit checks
+# Run all pre-commit checks (includes ruff, ty, luals and prettier)
 pre-commit run -a
 
 # Run lint and format
 ruff check --fix
 ruff format
 
-# Run static type checking
-mypy
+# Run static type checking (mypy is injected on demand, not a dev dependency)
+uv run --with mypy mypy
+uvx pyright
 ```
 
 #### Making Changes
