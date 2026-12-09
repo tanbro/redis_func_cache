@@ -1,6 +1,6 @@
 # Migration Guide
 
-## v0.x → v1.0
+## v0.x → v1.x
 
 v1.0 replaces the mixin-based policy architecture with **composition**. The
 everyday decorator API — pick a built-in policy, pass it to `RedisFuncCache`,
@@ -53,6 +53,27 @@ unchanged — existing Redis data stays readable (golden tests pin this contract
   was deprecated in v0.7 and is gone — use `factory=`. `cache.get_client()`
   keeps its name (the v1.0 pre-releases had renamed it `get_redis_client()`);
   the `cache.client` attribute is removed.
+- **Client libraries are optional extras.** `redis` is no longer a mandatory
+  dependency: install `redis_func_cache[redis]`, `[valkey]` or `[glide]` to
+  match your client (see :doc:`client-libraries`). A bare install imports fine
+  but raises `ImportError` at first cache use.
+- **Type aliases are family-neutral** and spelled without a `T` suffix:
+  `RedisSyncClientT` / `RedisAsyncClientT` / `RedisClientT` are now
+  `SyncClient` / `AsyncClient` / `Client`; `EncodableT` / `EncodedT` /
+  `ScriptTextT` / `KeyT` / `KeyNameT` / `HashValueT` are now `Encodable` /
+  `Encoded` / `ScriptText` / `Key` / `KeyName` / `HashValue`; `CallableTV` is
+  now `CallableT`. The type variable of `RedisFuncCache` is `ClientT`
+  (previously `RedisClientTV`), bounded by `Client`. The capability checks
+  `is_sync_client` / `is_async_client` replace `is_redis_sync_client` /
+  `is_redis_async_client`; the dead aliases (`RedisClusterClientT`,
+  `RedisClientTypes`, `RedisScriptT`, `is_redis_cluster_client`,
+  `is_redis_sync_script`, `is_redis_async_script`) are removed. `Encodable` no
+  longer includes `bytearray`.
+- `RedisFuncCache.disable_rw()` is renamed to `no_cache()` — the name describes
+  the resulting mode ("as if there is no cache") and reads consistently with
+  its siblings `read_only()` / `write_only()`.
+- Custom policies that annotated the `backend:` parameters of their Redis-
+  touching methods must rename them to `adapter` (same call shapes).
 - The policy no longer holds a back-reference to the cache and no longer stores
   the key namespace at all: `prefix` / `name` are explicit per-call arguments.
 - The JSON serializer now emits `ensure_ascii=False` with compact separators.
@@ -95,26 +116,33 @@ cache = RedisFuncCache("my-cache", my_policy, factory=factory)
 
 ### Renamed API Quick Reference
 
-| Old (v0.x)                                | New (v1.0)                                                                                                                          |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `lru_policy()` (class instantiation)      | `lru_policy` (preset instance)                                                                                                      |
-| `mixins.hash.*Mixin` classes              | `hashing.*Hasher` classes                                                                                                           |
-| `mixins.scripts.*ScriptsMixin` classes    | `scripts.*Scripts` classes                                                                                                          |
-| `policies.abstract.AbstractPolicy`        | `policies.Policy`                                                                                                                   |
-| `policies.base.BaseSinglePolicy`          | `keying.SingleKeying` (composed)                                                                                                    |
-| `policies.base.BaseMultiplePolicy`        | `keying.MultipleKeying` (composed)                                                                                                  |
-| `policies.base.BaseClusterSinglePolicy`   | `keying.ClusterSingleKeying` (composed)                                                                                             |
-| `policies.base.BaseClusterMultiplePolicy` | `keying.ClusterMultipleKeying` (composed)                                                                                           |
-| `make_hash_mixin(name, config)`           | `make_hasher(name, config)` or a `Hasher` subclass                                                                                  |
-| `policy.__key__` / `policy.__scripts__`   | `policy.keying.key` / `policy.scripts.get_script`                                                                                   |
-| `policy.__hash_config__`                  | `policy.hasher.__hash_config__`                                                                                                     |
-| `RedisFuncCache.__serializers__`          | `serializers.SERIALIZERS` (module-level registry)                                                                                   |
-| `RedisFuncCache(client=<callable>)`       | `RedisFuncCache(factory=...)` (callable-as-client removed)                                                                          |
-| `cache.client`                            | `cache.get_client()` (the attribute is removed)                                                                                     |
-| `policy.cache`                            | nothing — the namespace is a per-call `prefix` / `name` argument                                                                    |
-| `policy.vacuum_script` (property)         | `policy.scripts.vacuum_script` (script file name); register it with `adapter.register_script(policy.scripts.read_vacuum_script())`  |
-| `policy.lua_scripts` (property)           | `policy.scripts.register_scripts(adapter)`                                                                                          |
-| `policy.scripts.get` / `put` / `vacuum`   | `policy.get` / `put` / `vacuum_all_pairs` (invocation moved to the policy; `build_get_args` / `build_put_args` pin the ARGV layout) |
+| Old (v0.x)                                                                     | New (v1.0)                                                                                                                          |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `lru_policy()` (class instantiation)                                           | `lru_policy` (preset instance)                                                                                                      |
+| `mixins.hash.*Mixin` classes                                                   | `hashing.*Hasher` classes                                                                                                           |
+| `mixins.scripts.*ScriptsMixin` classes                                         | `scripts.*Scripts` classes                                                                                                          |
+| `policies.abstract.AbstractPolicy`                                             | `policies.Policy`                                                                                                                   |
+| `policies.base.BaseSinglePolicy`                                               | `keying.SingleKeying` (composed)                                                                                                    |
+| `policies.base.BaseMultiplePolicy`                                             | `keying.MultipleKeying` (composed)                                                                                                  |
+| `policies.base.BaseClusterSinglePolicy`                                        | `keying.ClusterSingleKeying` (composed)                                                                                             |
+| `policies.base.BaseClusterMultiplePolicy`                                      | `keying.ClusterMultipleKeying` (composed)                                                                                           |
+| `make_hash_mixin(name, config)`                                                | `make_hasher(name, config)` or a `Hasher` subclass                                                                                  |
+| `policy.__key__` / `policy.__scripts__`                                        | `policy.keying.key` / `policy.scripts.get_script`                                                                                   |
+| `policy.__hash_config__`                                                       | `policy.hasher.__hash_config__`                                                                                                     |
+| `RedisFuncCache.__serializers__`                                               | `serializers.SERIALIZERS` (module-level registry)                                                                                   |
+| `RedisFuncCache(client=<callable>)`                                            | `RedisFuncCache(factory=...)` (callable-as-client removed)                                                                          |
+| `cache.client`                                                                 | `cache.get_client()` (the attribute is removed)                                                                                     |
+| `policy.cache`                                                                 | nothing — the namespace is a per-call `prefix` / `name` argument                                                                    |
+| `policy.vacuum_script` (property)                                              | `policy.scripts.vacuum_script` (script file name); register it with `adapter.register_script(policy.scripts.read_vacuum_script())`  |
+| `policy.lua_scripts` (property)                                                | `policy.scripts.register_scripts(adapter)`                                                                                          |
+| `policy.scripts.get` / `put` / `vacuum`                                        | `policy.get` / `put` / `vacuum_all_pairs` (invocation moved to the policy; `build_get_args` / `build_put_args` pin the ARGV layout) |
+| `RedisSyncClientT` / `RedisAsyncClientT` / `RedisClientT`                      | `SyncClient` / `AsyncClient` / `Client`                                                                                             |
+| `EncodableT` / `EncodedT` / `ScriptTextT` / `KeyT` / `KeyNameT` / `HashValueT` | `Encodable` / `Encoded` / `ScriptText` / `Key` / `KeyName` / `HashValue`                                                            |
+| `CallableTV`                                                                   | `CallableT`                                                                                                                         |
+| `RedisClientTV` (type variable)                                                | `ClientT` (bounded by `Client`)                                                                                                     |
+| `is_redis_sync_client` / `is_redis_async_client`                               | `is_sync_client` / `is_async_client` (capability detection)                                                                         |
+| `RedisFuncCache.disable_rw()`                                                  | `RedisFuncCache.no_cache()`                                                                                                         |
+| policy method parameter `backend:`                                             | `adapter:` (same call shapes)                                                                                                       |
 
 ## v0.6 → v0.7
 

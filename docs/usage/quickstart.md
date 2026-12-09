@@ -56,6 +56,18 @@ The first call executes the function and stores its result in Redis; the second 
 
 It works almost the same as the standard library's `functools.lru_cache`, except that the cache lives in [Redis][] and is therefore shared by every process and machine connecting to the same Redis.
 
+> 💡 **Using valkey-py or valkey-glide instead?**\
+> The examples in this guide show redis-py, but every client family is used identically — only the import and the client construction change:
+>
+> ```python
+> from valkey import Valkey  # pip install "redis_func_cache[valkey]"
+>
+> pool = Valkey.ConnectionPool.from_url("valkey://")
+> factory = lambda: Valkey.from_pool(pool)
+> ```
+>
+> See [Client Libraries](client-libraries.md) for the full matrix of client libraries, server versions and the `glide` extra.
+
 ## Async Functions
 
 To decorate async functions, supply an async [Redis][] client via the `factory` argument — the example is the same shape as the sync one above:

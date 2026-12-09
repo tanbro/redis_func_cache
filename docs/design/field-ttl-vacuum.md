@@ -107,11 +107,11 @@ print(f"removed {removed} expired entries")
 
 - `cache.vacuum(batch_size=500)` removes every ZSET member whose hash field has
   expired and returns the number removed. `cache.avacuum()` is the async mirror.
-- It is also available directly on the policy: `cache.policy.vacuum_all_pairs(redis_client, prefix, name)`, taking the client and the key namespace explicitly (see the client lifecycle contract in `Policy`).
-- The optional `redis_client` argument is checked statically: it must have the same
-  sync/async kind as the cache's own client (enforced by the type checker via the
-  class's client type variable); no runtime type guard is performed, mirroring
-  `purge` / `apurge` (cache-level).
+- It is also available directly on the policy: `cache.policy.vacuum_all_pairs(adapter, prefix, name)`, taking the adapter and the key namespace explicitly (see the adapter contract in `Policy`).
+- The optional `client` argument of the cache-level operations is checked statically:
+  it must have the same sync/async kind as the cache's own client (enforced by the
+  type checker via the class's client type variable); no runtime type guard is
+  performed, mirroring `purge` / `apurge` (cache-level).
 
 ### Why the policy level is the right home
 

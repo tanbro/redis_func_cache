@@ -44,9 +44,8 @@ Every process and machine behind your application now shares this one cache. To 
 
 ## Features
 
-- Built on [redis-py][], the official Python client for [Redis][] — which is also the **only** runtime dependency (plus `typing-extensions` on Python < 3.12); the optional serialization formats are extras, and each is used only if its package is installed and selected.
+- Multi-client: pick a client-library extra — [redis-py][], [valkey-py](https://valkey-py.readthedocs.io/) or [valkey-glide](https://glide.valkey.io/) — against [Redis][] or [valkey][] servers, including **Cluster**. The core has no client-library dependency (only `typing-extensions` on Python < 3.12); the optional serialization formats are extras, and each is used only if its package is installed and selected.
 - Simple [decorator][] syntax supporting both **`async`** and common functions, **asynchronous** and synchronous I/O.
-- Support [Redis][] **Cluster**.
 - Eviction policies: LRU, LFU, FIFO, MRU, RR, GDSF (cost-aware), Hyperbolic, LRU with random admission — pluggable, composable from keying / hasher / scripts components.
 - Serialization formats: JSON, Pickle, Dill, MsgPack, YAML, BSON, CBOR, cloudpickle ...
 - Optional **handler** extension around the four serialization boundaries — async-aware, settable per cache or per function, for patterns like offloading large values to object storage while Redis stores only a small reference.

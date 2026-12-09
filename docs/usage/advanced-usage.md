@@ -260,7 +260,7 @@ Or even write an entire new algorithm. For that, we subclass `Hasher` and overri
 from __future__ import annotations
 
 import hashlib
-from typing import TYPE_CHECKING, override, Any, Callable, Mapping, Sequence
+from typing import override, Any, Callable, Mapping, Sequence
 import cloudpickle
 from redis import Redis
 from redis_func_cache import RedisFuncCache
@@ -269,17 +269,16 @@ from redis_func_cache.keying import SingleKeying
 from redis_func_cache.policies import Policy
 from redis_func_cache.scripts import LruScripts
 
-if TYPE_CHECKING:  # pragma: no cover
-    from redis.typing import KeyT
+redis_client = Redis.from_url("redis://")
 
 
 class MyHasher(Hasher):
     @override
     def calc_hash(
         self, fn: Callable | None = None, args: Sequence | None = None, kwds: Mapping[str, Any] | None = None
-    ) -> KeyT:
+    ) -> str:
         assert callable(fn)
-        dig = hashlib("balck2b")
+        dig = hashlib.blake2b()
         dig.update(fn.__qualname__.encode())
         dig.update(cloudpickle.dumps(args))
         dig.update(cloudpickle.dumps(kwds))
@@ -289,8 +288,6 @@ class MyHasher(Hasher):
 my_custom_hash_policy = Policy(SingleKeying("my-lru2"), MyHasher(), LruScripts())
 
 my_custom_hash_cache = RedisFuncCache(__name__, my_custom_hash_policy, client=redis_client)
-
-redis_client = Redis.from_url("redis://")
 
 
 @my_custom_hash_cache

@@ -41,7 +41,7 @@ You can also set TTL on individual cached items:
 def my_func(x): ...
 ```
 
-> ⚠️ **Warning:** This feature requires [Redis][] 7.4+ and uses [Redis Hashes Field expiration](https://redis.io/docs/latest/develop/data-types/hashes/#field-expiration). When a field expires, it's removed from the HASH but the corresponding entry in the ZSET is only lazily cleaned up. Use `vacuum` (see the _Cache Maintenance_ section below) to reclaim those slots on demand.
+> ⚠️ **Warning:** This feature requires [Redis][] 7.4+ (Valkey 9.0+) and uses [Redis Hashes Field expiration](https://redis.io/docs/latest/develop/data-types/hashes/#field-expiration). When a field expires, it's removed from the HASH but the corresponding entry in the ZSET is only lazily cleaned up. Use `vacuum` (see the _Cache Maintenance_ section below) to reclaim those slots on demand. On older servers the portable alternative is the constructor-level `ttl`, which uses plain key expiration — see the [server feature requirements](client-libraries.md#server-feature-requirements).
 
 ## Serialization
 
@@ -156,17 +156,20 @@ def my_func(x): ...
 
 Available cluster policies: [`fifo_cluster_policy`][], [`gdsf_cluster_policy`][], [`hyperbolic_cluster_policy`][], [`lfu_cluster_policy`][], [`lru_cluster_policy`][], [`lru_t_cluster_policy`][], [`lru_tr_cluster_policy`][], [`mru_cluster_policy`][], [`rr_cluster_policy`][] (the `lru_tr` family requires Redis >= 7.0).
 
-For per-function keys in cluster mode, use `*ClusterMultiplePolicy` variants: [`lru_t_cluster_multiple_policy`][], etc.
+For per-function keys in cluster mode, use the `*_cluster_multiple_policy` variants — every cluster policy family has one (e.g. [`lru_t_cluster_multiple_policy`][]).
 
 ## Cache Maintenance
 
-Per-item TTL expiry (see _Per-Item TTL_ above) removes the HASH field but leaves the corresponding member in the index structure (ZSET or SET). Such "ghost" entries can be reclaimed on demand:
+Two on-demand maintenance operations are available:
 
 ```python
-removed = cache.vacuum(batch_size=500)  # Returns the number of ghosts removed
+removed = cache.vacuum(batch_size=500)  # Reclaim "ghost" entries (see below)
+deleted = cache.purge(batch_size=500)  # Drop all cache structures outright
 ```
 
-For async caches, use `await cache.avacuum()`. Each invocation scans incrementally (in `batch_size` chunks) and is atomic per step, so it is safe to run while the cache is serving traffic.
+For async caches, use `await cache.avacuum()` / `await cache.apurge()`. Both scan incrementally (in `batch_size` chunks) and are atomic per step, so they are safe to run while the cache is serving traffic.
+
+Per-item TTL expiry (see _Per-Item TTL_ above) removes the HASH field but leaves the corresponding member in the index structure (ZSET or SET). Such "ghost" entries can be reclaimed on demand with `vacuum`, which returns the number of ghosts removed.
 
 Note on size reporting: `cache.get_size()` returns the index structure cardinality — the same number the eviction script enforces `maxsize` against. Ghost entries keep it elevated until reclaimed. The value HASH's length (`HLEN`) of the second key from `cache.policy.calc_key_pair(cache.prefix, cache.name, fn)` is close to the live-value count for most policies — but under the [Hyperbolic](considerations.md) and GDSF policies each entry also carries a `:m` companion metadata field, so there HLEN is about twice the entry count.
 
@@ -198,6 +201,16 @@ with cache.read_only():
 with cache.no_cache():
     data = get_user_data(123)  # Function executed, no cache interaction
 ```
+
+## Error Tolerance
+
+By default, a Redis failure propagates to the caller of the decorated function. With `ignore_redis_errors` enabled, `RedisError`s raised by cache reads and writes are swallowed instead — a failing Redis never takes the application down, and errors are counted in the cache statistics (`Stats.err`):
+
+```python
+cache = RedisFuncCache("my-cache", lru_t_policy, factory=factory, ignore_redis_errors=True)
+```
+
+The option can also be overridden per invocation on `exec` / `aexec` (passing `None` falls back to the instance-level setting). Handler exceptions are _not_ covered — they are always the application's responsibility (see [Handlers](handlers.md#error-handling)).
 
 [redis]: https://redis.io/ "Redis is an in-memory data store used by millions of developers as a cache"
 [json]: https://www.json.org/ "JSON (JavaScript Object Notation) is a lightweight data-interchange format."
