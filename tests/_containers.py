@@ -236,11 +236,20 @@ def _start_cluster(backend: str, size: int = 3) -> str:
         try:
             for port in ports:
                 _wait_port("127.0.0.1", port)
-                # PING inside the container too: the mapped port may forward
-                # before the server answers commands (observed on CI runners).
-                result = container.exec([cli, "-p", str(port), "ping"])
-                if result.exit_code != 0:
-                    raise TimeoutError(f"node on port {port} not answering PING: {result.output!r}")
+                # Poll PING inside the container: the mapped port forwards
+                # the moment the container starts, long before the server
+                # answers commands, so a single probe races its readiness
+                # (this is the same race the standalone server had).
+                for _ in range(30):
+                    try:
+                        result = container.exec([cli, "-p", str(port), "ping"])
+                    except Exception:  # noqa: BLE001  container may be stopping
+                        result = None
+                    if result is not None and result.exit_code == 0:
+                        break
+                    time.sleep(0.5)
+                else:
+                    raise TimeoutError(f"node on port {port} not answering PING after 15s")
         except Exception as err:  # noqa: BLE001  any startup failure retries with fresh ports
             # A node may have exited or stalled at startup. Capture BOTH
             # streams (get_logs() -> (stdout, stderr); early redis errors can
