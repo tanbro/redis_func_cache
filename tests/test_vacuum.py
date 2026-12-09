@@ -200,7 +200,7 @@ def test_field_ttl_expiry_lazy_cleanup_on_miss(policy):
         return x
 
     decorated = cache.decorate(ttl=REAL_TTL)(echo)
-    client = cache.get_redis_client()
+    client = cache.get_client()
     index_key, hmap_key = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
 
     assert decorated("a") == "a"
@@ -231,7 +231,7 @@ def test_field_ttl_expiry_vacuum_collects(policy):
         return x
 
     decorated = cache.decorate(ttl=REAL_TTL)(echo)
-    client = cache.get_redis_client()
+    client = cache.get_client()
     index_key, hmap_key = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
 
     for v in ("a", "b", "c"):
@@ -262,7 +262,7 @@ async def test_async_field_ttl_expiry_lazy_cleanup_on_miss(policy):
         return x
 
     decorated = cache.decorate(ttl=REAL_TTL)(echo)
-    client = cache.get_redis_client()
+    client = cache.get_client()
     index_key, hmap_key = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
 
     assert await decorated("a") == "a"
@@ -293,7 +293,7 @@ async def test_async_field_ttl_expiry_vacuum_collects(policy):
         return x
 
     decorated = cache.decorate(ttl=REAL_TTL)(echo)
-    client = cache.get_redis_client()
+    client = cache.get_client()
     index_key, _ = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
 
     for v in ("a", "b", "c"):

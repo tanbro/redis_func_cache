@@ -35,12 +35,12 @@ from weakref import WeakKeyDictionary
 
 from .serializers import json_encode
 from .typing import (
-    AsyncBackendT,
-    AsyncCacheScriptT,
-    EncodableT,
-    ScriptTextT,
-    SyncBackendT,
-    SyncCacheScriptT,
+    AsyncAdapter,
+    AsyncCacheScript,
+    Encodable,
+    ScriptText,
+    SyncAdapter,
+    SyncCacheScript,
 )
 from .utils import read_lua_file
 
@@ -67,9 +67,9 @@ __all__ = (
 def build_get_args(
     update_ttl: bool,
     ttl: int,
-    hash_value: EncodableT,
+    hash_value: Encodable,
     options: Mapping[str, Any] | None = None,
-) -> list[EncodableT]:
+) -> list[Encodable]:
     """Assemble the ARGV list of the get Lua scripts.
 
     Layout: ``ARGV[1]=update_ttl, ARGV[2]=ttl, ARGV[3]=hash_value,
@@ -93,12 +93,12 @@ def build_put_args(
     maxsize: int,
     update_ttl: bool,
     ttl: int,
-    hash_value: EncodableT,
-    value: EncodableT,
+    hash_value: Encodable,
+    value: Encodable,
     field_ttl: int,
-    ext_args: Iterable[EncodableT] | None = None,
+    ext_args: Iterable[Encodable] | None = None,
     options: Mapping[str, Any] | None = None,
-) -> list[EncodableT]:
+) -> list[Encodable]:
     """Assemble the ARGV list of the put Lua scripts.
 
     The core arguments occupy ARGV[1..6]; any extra arguments (e.g. the MRU
@@ -147,9 +147,9 @@ class Scripts(ABC):
 
     def __init__(self) -> None:
         self._registered: WeakKeyDictionary[
-            Any, tuple[SyncCacheScriptT, SyncCacheScriptT] | tuple[AsyncCacheScriptT, AsyncCacheScriptT]
+            Any, tuple[SyncCacheScript, SyncCacheScript] | tuple[AsyncCacheScript, AsyncCacheScript]
         ] = WeakKeyDictionary()
-        self._registered_vacuum: WeakKeyDictionary[Any, SyncCacheScriptT | AsyncCacheScriptT] = WeakKeyDictionary()
+        self._registered_vacuum: WeakKeyDictionary[Any, SyncCacheScript | AsyncCacheScript] = WeakKeyDictionary()
 
     def calc_ext_args(
         self,
@@ -157,7 +157,7 @@ class Scripts(ABC):
         args: Sequence | None = None,
         kwds: Mapping[str, Any] | None = None,
         options: Mapping[str, Any] | None = None,
-    ) -> Iterable[EncodableT] | None:
+    ) -> Iterable[Encodable] | None:
         """Extra ARGV entries the scripts expect, beyond the core put arguments.
 
         The core arguments occupy ARGV[1..6]; the first value returned here must
@@ -176,7 +176,7 @@ class Scripts(ABC):
         """
         return None
 
-    def read_lua_scripts(self) -> tuple[ScriptTextT, ScriptTextT]:
+    def read_lua_scripts(self) -> tuple[ScriptText, ScriptText]:
         """Read and clean the get/put Lua scripts from package resources."""
         return (read_lua_file(self.get_script), read_lua_file(self.put_script))
 
@@ -185,61 +185,61 @@ class Scripts(ABC):
         return read_lua_file(self.vacuum_script)
 
     @overload
-    def register_scripts(self, backend: SyncBackendT) -> tuple[SyncCacheScriptT, SyncCacheScriptT]: ...
+    def register_scripts(self, adapter: SyncAdapter) -> tuple[SyncCacheScript, SyncCacheScript]: ...
 
     @overload
-    def register_scripts(self, backend: AsyncBackendT) -> tuple[AsyncCacheScriptT, AsyncCacheScriptT]: ...
+    def register_scripts(self, adapter: AsyncAdapter) -> tuple[AsyncCacheScript, AsyncCacheScript]: ...
 
     def register_scripts(
-        self, backend: SyncBackendT | AsyncBackendT
-    ) -> tuple[SyncCacheScriptT, SyncCacheScriptT] | tuple[AsyncCacheScriptT, AsyncCacheScriptT]:
-        """Register the get/put Lua scripts against the given backend.
+        self, adapter: SyncAdapter | AsyncAdapter
+    ) -> tuple[SyncCacheScript, SyncCacheScript] | tuple[AsyncCacheScript, AsyncCacheScript]:
+        """Register the get/put Lua scripts against the given adapter.
 
         Registration is a local operation (the script SHA is computed, no
-        server round trip). Results are cached per backend instance: with a
+        server round trip). Results are cached per adapter instance: with a
         ``factory``, each call may receive a different client — and therefore
-        backend — and the returned script objects must follow it. A
-        ``TypeError`` from the cache means the backend is unhashable or cannot
+        adapter — and the returned script objects must follow it. A
+        ``TypeError`` from the cache means the adapter is unhashable or cannot
         be weak-referenced and is raised as-is.
 
         Args:
-            backend: The backend resolved from the bound cache's client.
+            adapter: The adapter resolved from the bound cache's client.
 
         Returns:
             Tuple of registered script objects (get, put), matching the
-            backend's nature.
+            adapter's nature.
         """
-        registered = self._registered.get(backend)
+        registered = self._registered.get(adapter)
         if registered is None:
             script_texts = self.read_lua_scripts()
             registered = cast(
-                tuple[SyncCacheScriptT, SyncCacheScriptT] | tuple[AsyncCacheScriptT, AsyncCacheScriptT],
-                (backend.register_script(script_texts[0]), backend.register_script(script_texts[1])),
+                tuple[SyncCacheScript, SyncCacheScript] | tuple[AsyncCacheScript, AsyncCacheScript],
+                (adapter.register_script(script_texts[0]), adapter.register_script(script_texts[1])),
             )
-            self._registered[backend] = registered
+            self._registered[adapter] = registered
         return registered
 
     @overload
-    def register_vacuum_script(self, backend: SyncBackendT) -> SyncCacheScriptT: ...
+    def register_vacuum_script(self, adapter: SyncAdapter) -> SyncCacheScript: ...
 
     @overload
-    def register_vacuum_script(self, backend: AsyncBackendT) -> AsyncCacheScriptT: ...
+    def register_vacuum_script(self, adapter: AsyncAdapter) -> AsyncCacheScript: ...
 
-    def register_vacuum_script(self, backend: SyncBackendT | AsyncBackendT) -> SyncCacheScriptT | AsyncCacheScriptT:
-        """Register the vacuum Lua script against the given backend.
+    def register_vacuum_script(self, adapter: SyncAdapter | AsyncAdapter) -> SyncCacheScript | AsyncCacheScript:
+        """Register the vacuum Lua script against the given adapter.
 
-        Mirrors :meth:`register_scripts`, including the per-backend cache.
+        Mirrors :meth:`register_scripts`, including the per-adapter cache.
 
         Args:
-            backend: The backend resolved from the bound cache's client.
+            adapter: The adapter resolved from the bound cache's client.
 
         Returns:
-            The registered vacuum script object, matching the backend's nature.
+            The registered vacuum script object, matching the adapter's nature.
         """
-        registered = self._registered_vacuum.get(backend)
+        registered = self._registered_vacuum.get(adapter)
         if registered is None:
-            registered = backend.register_script(self.read_vacuum_script())
-            self._registered_vacuum[backend] = registered
+            registered = adapter.register_script(self.read_vacuum_script())
+            self._registered_vacuum[adapter] = registered
         return registered
 
 

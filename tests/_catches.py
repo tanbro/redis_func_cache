@@ -34,7 +34,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Coroutine
 from os import getenv
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from urllib.parse import urlparse
 from warnings import warn
 
@@ -74,9 +74,6 @@ from redis_func_cache.policies.rr import rr_cluster_policy, rr_multiple_policy
 from redis_func_cache.typing import is_async_client
 
 from ._containers import start_servers
-
-if TYPE_CHECKING:
-    from redis_func_cache.typing import RedisAsyncClientT, RedisSyncClientT
 
 try:
     from dotenv import load_dotenv
@@ -147,7 +144,7 @@ class _GlideSyncCompat:
     Test files assert raw server state with redis-py-shaped calls (variadic
     ``exists`` / ``delete`` / ``unlink``, ``scan_iter``, ``zrange(...,
     withscores=True)``, ``hset(key, field, value)``), which glide exposes with
-    different signatures. Only the test harness needs this view: the backend
+    different signatures. Only the test harness needs this view: the adapter
     contract itself always talks to raw glide clients.
     """
 
@@ -160,7 +157,7 @@ class _GlideSyncCompat:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._client, name)
 
-    # glide-shaped contract passthroughs (used by the backend adapter).
+    # glide-shaped contract passthroughs (used by the glide adapter).
     # The glide_sync binding has no register_script: wrap a Script object and
     # expose the invoke_script-callable shape the adapter expects.
     def register_script(self, script: Any) -> Any:
@@ -262,7 +259,7 @@ class _GlideAsyncCompat:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._client, name)
 
-    # glide-shaped contract passthroughs (used by the backend adapter)
+    # glide-shaped contract passthroughs (used by the glide adapter)
     def register_script(self, script: Any) -> Any:
         import glide  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
@@ -715,8 +712,8 @@ def make_async_cluster_client_factory(nodes: list[tuple[str, int]]) -> Callable[
 
 MAXSIZE = 8
 
-CLUSTER_CACHES: dict[str, RedisFuncCache[RedisSyncClientT]] = {}
-CLUSTER_MULTI_CACHES: dict[str, RedisFuncCache[RedisSyncClientT]] = {}
+CLUSTER_CACHES: dict[str, RedisFuncCache] = {}
+CLUSTER_MULTI_CACHES: dict[str, RedisFuncCache] = {}
 
 if SERVER_CLUSTER_NODES:
     CLUSTER_CACHES = {
@@ -746,7 +743,7 @@ if SERVER_CLUSTER_NODES:
     }
 
 
-CACHES: dict[str, RedisFuncCache[RedisSyncClientT]] = {
+CACHES: dict[str, RedisFuncCache] = {
     "tlru": RedisFuncCache(__name__, lru_t_policy, factory=REDIS_FACTORY, maxsize=MAXSIZE),
     "lru": RedisFuncCache(__name__, lru_policy, factory=REDIS_FACTORY, maxsize=MAXSIZE),
     "mru": RedisFuncCache(__name__, mru_policy, factory=REDIS_FACTORY, maxsize=MAXSIZE),
@@ -757,7 +754,7 @@ CACHES: dict[str, RedisFuncCache[RedisSyncClientT]] = {
     "lfu": RedisFuncCache(__name__, lfu_policy, factory=REDIS_FACTORY, maxsize=MAXSIZE),
 }
 
-MULTI_CACHES: dict[str, RedisFuncCache[RedisSyncClientT]] = {
+MULTI_CACHES: dict[str, RedisFuncCache] = {
     "tlru": RedisFuncCache(__name__, lru_t_multiple_policy, factory=REDIS_FACTORY, maxsize=MAXSIZE),
     "lru": RedisFuncCache(__name__, lru_multiple_policy, factory=REDIS_FACTORY, maxsize=MAXSIZE),
     "mru": RedisFuncCache(__name__, mru_multiple_policy, factory=REDIS_FACTORY, maxsize=MAXSIZE),
@@ -769,7 +766,7 @@ MULTI_CACHES: dict[str, RedisFuncCache[RedisSyncClientT]] = {
 }
 
 
-ASYNC_CACHES: dict[str, RedisFuncCache[RedisAsyncClientT]] = {
+ASYNC_CACHES: dict[str, RedisFuncCache] = {
     "tlru": RedisFuncCache(__name__, lru_t_policy, factory=ASYNC_REDIS_FACTORY, maxsize=MAXSIZE),
     "lru": RedisFuncCache(__name__, lru_policy, factory=ASYNC_REDIS_FACTORY, maxsize=MAXSIZE),
     "mru": RedisFuncCache(__name__, mru_policy, factory=ASYNC_REDIS_FACTORY, maxsize=MAXSIZE),
@@ -781,7 +778,7 @@ ASYNC_CACHES: dict[str, RedisFuncCache[RedisAsyncClientT]] = {
 }
 
 
-ASYNC_MULTI_CACHES: dict[str, RedisFuncCache[RedisAsyncClientT]] = {
+ASYNC_MULTI_CACHES: dict[str, RedisFuncCache] = {
     "tlru": RedisFuncCache(__name__, lru_t_cluster_multiple_policy, factory=ASYNC_REDIS_FACTORY, maxsize=MAXSIZE),
     "lru": RedisFuncCache(__name__, lru_cluster_multiple_policy, factory=ASYNC_REDIS_FACTORY, maxsize=MAXSIZE),
     "mru": RedisFuncCache(__name__, mru_cluster_multiple_policy, factory=ASYNC_REDIS_FACTORY, maxsize=MAXSIZE),
@@ -801,7 +798,7 @@ async def close_all_async_resources():
         # 关闭所有异步缓存实例中的客户端连接
         tasks: list[Coroutine] = []  # type:ignore[annotation-unchecked]
         for cache in ASYNC_CACHES.values():
-            client = cache.get_redis_client()
+            client = cache.get_client()
             assert is_async_client(client)
             try:
                 if aclose := getattr(client, "aclose", None):
@@ -816,7 +813,7 @@ async def close_all_async_resources():
                 pass
 
         for cache in ASYNC_MULTI_CACHES.values():
-            client = cache.get_redis_client()
+            client = cache.get_client()
             assert is_async_client(client)
             try:
                 if aclose := getattr(client, "aclose", None):

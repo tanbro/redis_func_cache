@@ -74,7 +74,7 @@ For single-process scenarios, use Python's threading primitive:
 from threading import Semaphore
 from redis_func_cache import RedisFuncCache, lru_t_policy
 
-cache = RedisFuncCache("my-cache", lru_t_policy, redis_client=redis_client)
+cache = RedisFuncCache("my-cache", lru_t_policy, client=redis_client)
 
 # Limit concurrent executions to 1
 semaphore = Semaphore(1)
@@ -96,7 +96,7 @@ import random
 from redis_func_cache import RedisFuncCache, lru_t_policy
 
 # Base TTL + random jitter (0-60 seconds)
-cache = RedisFuncCache("my-cache", lru_t_policy, redis_client=redis_client, ttl=300 + random.randint(0, 60))
+cache = RedisFuncCache("my-cache", lru_t_policy, client=redis_client, ttl=300 + random.randint(0, 60))
 ```
 
 #### Strategy 4: Stale-While-Revalidate (Advanced)

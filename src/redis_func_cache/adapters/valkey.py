@@ -1,8 +1,8 @@
-"""valkey-py backend adapters: passthrough over ``valkey.Valkey`` / ``ValkeyCluster``.
+"""valkey-py adapters: passthrough over ``valkey.Valkey`` / ``ValkeyCluster``.
 
 valkey-py is redis-py's fork and currently speaks the same call shapes, but
 the library does **not** rely on that: it wraps valkey-py clients in their
-own backend classes, so any future API drift is absorbed here — verified by
+own adapter classes, so any future API drift is absorbed here — verified by
 the test suite running fully against valkey-py (see ``FUNC_CACHE_TEST_BACKEND``
 in ``tests/_catches.py``).
 
@@ -22,19 +22,19 @@ if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import AsyncIterator, Iterator
 
     from ..typing import (
-        AsyncBackendT,
-        AsyncCacheScriptT,
-        KeyNameT,
-        ScriptTextT,
-        SyncBackendT,
-        SyncCacheScriptT,
+        AsyncAdapter,
+        AsyncCacheScript,
+        KeyName,
+        ScriptText,
+        SyncAdapter,
+        SyncCacheScript,
     )
 
-__all__ = ("AsyncValkeyBackend", "ValkeyBackend")
+__all__ = ("AsyncValkeyAdapter", "ValkeyAdapter")
 
 
-class ValkeyBackend:
-    """Synchronous backend over ``valkey.Valkey`` and ``valkey.cluster.ValkeyCluster``."""
+class ValkeyAdapter:
+    """Synchronous adapter over ``valkey.Valkey`` and ``valkey.cluster.ValkeyCluster``."""
 
     __slots__ = ("__weakref__", "_client")
 
@@ -43,27 +43,27 @@ class ValkeyBackend:
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    def register_script(self, script: ScriptTextT) -> SyncCacheScriptT:
+    def register_script(self, script: ScriptText) -> SyncCacheScript:
         return self._client.register_script(script)
 
-    def scan_iter(self, *, match: str) -> Iterator[KeyNameT]:
+    def scan_iter(self, *, match: str) -> Iterator[KeyName]:
         return self._client.scan_iter(match=match)
 
-    def delete(self, *keys: KeyNameT) -> int:
+    def delete(self, *keys: KeyName) -> int:
         return self._client.delete(*keys)
 
-    def unlink(self, *keys: KeyNameT) -> int:
+    def unlink(self, *keys: KeyName) -> int:
         return self._client.unlink(*keys)
 
-    def scard(self, key: KeyNameT) -> int:
+    def scard(self, key: KeyName) -> int:
         return self._client.scard(key)
 
-    def zcard(self, key: KeyNameT) -> int:
+    def zcard(self, key: KeyName) -> int:
         return self._client.zcard(key)
 
 
-class AsyncValkeyBackend:
-    """Asynchronous backend over ``valkey.asyncio.Valkey`` / ``ValkeyCluster``."""
+class AsyncValkeyAdapter:
+    """Asynchronous adapter over ``valkey.asyncio.Valkey`` / ``ValkeyCluster``."""
 
     __slots__ = ("__weakref__", "_client")
 
@@ -72,24 +72,24 @@ class AsyncValkeyBackend:
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    def register_script(self, script: ScriptTextT) -> AsyncCacheScriptT:
+    def register_script(self, script: ScriptText) -> AsyncCacheScript:
         return self._client.register_script(script)
 
-    def scan_iter(self, *, match: str) -> AsyncIterator[KeyNameT]:
+    def scan_iter(self, *, match: str) -> AsyncIterator[KeyName]:
         # Delegated as-is: valkey-py's async ``scan_iter`` is an async generator,
         # consumed directly by ``async for`` — not a coroutine.
         return self._client.scan_iter(match=match)
 
-    async def delete(self, *keys: KeyNameT) -> int:
+    async def delete(self, *keys: KeyName) -> int:
         return await self._client.delete(*keys)
 
-    async def unlink(self, *keys: KeyNameT) -> int:
+    async def unlink(self, *keys: KeyName) -> int:
         return await self._client.unlink(*keys)
 
-    async def scard(self, key: KeyNameT) -> int:
+    async def scard(self, key: KeyName) -> int:
         return await self._client.scard(key)
 
-    async def zcard(self, key: KeyNameT) -> int:
+    async def zcard(self, key: KeyName) -> int:
         return await self._client.zcard(key)
 
 
@@ -106,8 +106,8 @@ def matches(client: Any) -> bool:
     )
 
 
-def create_backend(client: Any) -> SyncBackendT | AsyncBackendT:
-    """Build the nature-matching backend for a valkey-py client."""
+def create_adapter(client: Any) -> SyncAdapter | AsyncAdapter:
+    """Build the nature-matching adapter for a valkey-py client."""
     if isinstance(client, (valkey.asyncio.client.Valkey, valkey.asyncio.cluster.ValkeyCluster)):
-        return AsyncValkeyBackend(client)
-    return ValkeyBackend(client)
+        return AsyncValkeyAdapter(client)
+    return ValkeyAdapter(client)

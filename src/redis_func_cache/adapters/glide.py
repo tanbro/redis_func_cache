@@ -1,4 +1,4 @@
-"""valkey-glide backend adapters.
+"""valkey-glide adapters.
 
 GLIDE ships two official bindings with disjoint import modules, installable
 side by side (both built on one Rust core):
@@ -6,8 +6,8 @@ side by side (both built on one Rust core):
 - ``glide``      (package ``valkey-glide``)     — the async client,
 - ``glide_sync`` (package ``valkey-glide-sync``) — the sync client.
 
-The adapter uses **both**: the sync backend wraps ``glide_sync`` clients and
-the async backend wraps ``glide`` clients — no asyncio bridging involved.
+The adapter uses **both**: the sync adapter wraps ``glide_sync`` clients and
+the async adapter wraps ``glide`` clients — no asyncio bridging involved.
 
 Unlike the redis-py / valkey-py passthroughs, GLIDE's shapes differ from the
 contract in three places, reconciled here:
@@ -20,8 +20,8 @@ contract in three places, reconciled here:
   uses a stateful ``ClusterScanCursor`` object instead of an integer.
 
 The adapter maps the glide family error bases (``glide.GlideError`` /
-``glide_sync.GlideError``) into :data:`redis_func_cache.adapters.BACKEND_ERRORS`
-via :func:`redis_func_cache.adapters._installed_error_types`.
+``glide_sync.GlideError``) into :data:`redis_func_cache.adapters.CLIENT_ERRORS`
+via :func:`redis_func_cache.adapters._installed_client_error_types`.
 
 .. versionadded:: 1.1
 """
@@ -37,17 +37,17 @@ if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import AsyncIterator, Iterator
 
     from ..typing import (
-        AsyncBackendT,
-        EncodableT,
-        KeyNameT,
-        ScriptTextT,
-        SyncBackendT,
+        AsyncAdapter,
+        Encodable,
+        KeyName,
+        ScriptText,
+        SyncAdapter,
     )
 
-__all__ = ("AsyncGlideBackend", "AsyncGlideScript", "GlideBackend", "GlideScript")
+__all__ = ("AsyncGlideAdapter", "AsyncGlideScript", "GlideAdapter", "GlideScript")
 
 
-def _encode_script_args(args: Any) -> list[EncodableT]:
+def _encode_script_args(args: Any) -> list[Encodable]:
     """Encode script ARGV entries the way redis-py's encoder does.
 
     GLIDE's script invocation accepts only ``str`` / bytes-like arguments,
@@ -55,7 +55,7 @@ def _encode_script_args(args: Any) -> list[EncodableT]:
     flag, the vacuum cursor); redis-py encodes those with ``repr``. Bools and
     other types are rejected, mirroring ``redis.connection.Encoder.encode``.
     """
-    encoded: list[EncodableT] = []
+    encoded: list[Encodable] = []
     for arg in args:
         if isinstance(arg, (str, bytes, bytearray, memoryview)):
             encoded.append(arg)
@@ -71,7 +71,7 @@ class GlideScript:
 
     __slots__ = ("_client", "_script")
 
-    def __init__(self, client: Any, code: ScriptTextT) -> None:
+    def __init__(self, client: Any, code: ScriptText) -> None:
         self._client = client
         self._script = glide_sync.Script(code)
 
@@ -84,7 +84,7 @@ class AsyncGlideScript:
 
     __slots__ = ("_client", "_script")
 
-    def __init__(self, client: Any, code: ScriptTextT) -> None:
+    def __init__(self, client: Any, code: ScriptText) -> None:
         self._client = client
         self._script = glide.Script(code)
 
@@ -92,8 +92,8 @@ class AsyncGlideScript:
         return await self._client.invoke_script(self._script, keys=list(keys), args=_encode_script_args(args))
 
 
-class GlideBackend:
-    """Synchronous backend over ``glide_sync.GlideClient`` / ``GlideClusterClient``."""
+class GlideAdapter:
+    """Synchronous adapter over ``glide_sync.GlideClient`` / ``GlideClusterClient``."""
 
     __slots__ = ("__weakref__", "_client")
 
@@ -102,10 +102,10 @@ class GlideBackend:
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    def register_script(self, script: ScriptTextT) -> GlideScript:
+    def register_script(self, script: ScriptText) -> GlideScript:
         return GlideScript(self._client, script)
 
-    def scan_iter(self, *, match: str) -> Iterator[KeyNameT]:
+    def scan_iter(self, *, match: str) -> Iterator[KeyName]:
         """Iterate key names via GLIDE's ``scan`` (raw ``[cursor, keys]`` replies)."""
         if isinstance(self._client, glide_sync.GlideClusterClient) or getattr(self._client, "is_cluster", False):
             cursor = glide_sync.ClusterScanCursor()
@@ -129,27 +129,27 @@ class GlideBackend:
                     return
                 scan_cursor = cast("bytes", reply[0])
 
-    def delete(self, *keys: KeyNameT) -> int:
+    def delete(self, *keys: KeyName) -> int:
         return self._client.delete(list(keys))
 
-    def unlink(self, *keys: KeyNameT) -> int:
+    def unlink(self, *keys: KeyName) -> int:
         return self._client.unlink(list(keys))
 
-    def scard(self, key: KeyNameT) -> int:
+    def scard(self, key: KeyName) -> int:
         return self._client.scard(key)
 
-    def zcard(self, key: KeyNameT) -> int:
+    def zcard(self, key: KeyName) -> int:
         return self._client.zcard(key)
 
 
-class AsyncGlideBackend:
-    """Asynchronous backend over ``glide.GlideClient`` / ``GlideClusterClient``.
+class AsyncGlideAdapter:
+    """Asynchronous adapter over ``glide.GlideClient`` / ``GlideClusterClient``.
 
     .. admonition:: Loop affinity is the caller's contract
 
         A glide async client resolves every command result on the event loop
         it was created on, so create it on — and use it from — one loop. The
-        backend itself is loop-agnostic: it only awaits the client's own
+        adapter itself is loop-agnostic: it only awaits the client's own
         coroutines.
     """
 
@@ -160,11 +160,11 @@ class AsyncGlideBackend:
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    def register_script(self, script: ScriptTextT) -> AsyncGlideScript:
+    def register_script(self, script: ScriptText) -> AsyncGlideScript:
         return AsyncGlideScript(self._client, script)
 
-    async def scan_iter(self, *, match: str) -> AsyncIterator[KeyNameT]:
-        """Async-generator counterpart of :meth:`GlideBackend.scan_iter`."""
+    async def scan_iter(self, *, match: str) -> AsyncIterator[KeyName]:
+        """Async-generator counterpart of :meth:`GlideAdapter.scan_iter`."""
         if isinstance(self._client, glide.GlideClusterClient) or getattr(self._client, "is_cluster", False):
             cursor = glide.ClusterScanCursor()
             while not cursor.is_finished():
@@ -185,16 +185,16 @@ class AsyncGlideBackend:
                     return
                 scan_cursor = cast("bytes", reply[0])
 
-    async def delete(self, *keys: KeyNameT) -> int:
+    async def delete(self, *keys: KeyName) -> int:
         return await self._client.delete(list(keys))
 
-    async def unlink(self, *keys: KeyNameT) -> int:
+    async def unlink(self, *keys: KeyName) -> int:
         return await self._client.unlink(list(keys))
 
-    async def scard(self, key: KeyNameT) -> int:
+    async def scard(self, key: KeyName) -> int:
         return await self._client.scard(key)
 
-    async def zcard(self, key: KeyNameT) -> int:
+    async def zcard(self, key: KeyName) -> int:
         return await self._client.zcard(key)
 
 
@@ -216,12 +216,12 @@ def matches(client: Any) -> bool:
     ) or hasattr(type(client), "invoke_script")
 
 
-def create_backend(client: Any) -> SyncBackendT | AsyncBackendT:
-    """Build the nature-matching backend for a valkey-glide client."""
+def create_adapter(client: Any) -> SyncAdapter | AsyncAdapter:
+    """Build the nature-matching adapter for a valkey-glide client."""
     if isinstance(client, (glide.GlideClient, glide.GlideClusterClient)):
-        return AsyncGlideBackend(client)
+        return AsyncGlideAdapter(client)
     if isinstance(client, (glide_sync.GlideClient, glide_sync.GlideClusterClient)):
-        return GlideBackend(client)
+        return GlideAdapter(client)
     if getattr(client, "is_async", False):
-        return AsyncGlideBackend(client)
-    return GlideBackend(client)
+        return AsyncGlideAdapter(client)
+    return GlideAdapter(client)

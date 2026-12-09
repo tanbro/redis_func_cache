@@ -36,8 +36,8 @@ Every handler method receives the value plus an immutable `HandlerContext` as a 
 ```python
 @dataclass(frozen=True)
 class HandlerContext:
-    keys: tuple[KeyT, KeyT]  # (zset_key, hash_key) for this cache entry
-    hash_value: KeyT         # hash field for this invocation
+    keys: tuple[KeyName, KeyName]  # (zset_key, hash_key) for this cache entry
+    hash_value: HashValue         # hash field for this invocation
     func: Callable | None    # the decorated function
     args: tuple              # effective positional arguments
     kwds: dict               # effective keyword arguments

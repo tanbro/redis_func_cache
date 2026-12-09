@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from .typing import EncodableT, EncodedT, HashValueT, KeyT
+from .typing import Encodable, Encoded, HashValue, Key
 
 __all__ = ("HandlerContext", "HandlerProtocol")
 
@@ -35,8 +35,8 @@ class HandlerContext:
         kwds: The effective keyword arguments, same filtering as ``args``.
     """
 
-    keys: tuple[KeyT, KeyT]
-    hash_value: HashValueT
+    keys: tuple[Key, Key]
+    hash_value: HashValue
     func: Callable | None
     args: tuple = ()
     kwds: dict = field(default_factory=dict)
@@ -116,7 +116,7 @@ class HandlerProtocol(Protocol):
         """
         ...
 
-    def after_serialize(self, value: EncodableT, *, ctx: HandlerContext) -> Any:
+    def after_serialize(self, value: Encodable, *, ctx: HandlerContext) -> Any:
         """Post-process the serialized bytes before they are written to Redis.
 
         Only invoked when ``before_serialize`` did not take over the write.
@@ -131,7 +131,7 @@ class HandlerProtocol(Protocol):
         """
         ...
 
-    def before_deserialize(self, value: EncodedT, *, ctx: HandlerContext) -> tuple[bool, Any]:
+    def before_deserialize(self, value: Encoded, *, ctx: HandlerContext) -> tuple[bool, Any]:
         """Intervene on the read path before the library deserializes the cached bytes.
 
         Args:
@@ -167,10 +167,10 @@ class HandlerProtocol(Protocol):
         """Async-path counterpart of :meth:`before_serialize` (coroutine function)."""
         ...
 
-    async def after_serialize_async(self, value: EncodableT, *, ctx: HandlerContext) -> Any:
+    async def after_serialize_async(self, value: Encodable, *, ctx: HandlerContext) -> Any:
         """Async-path counterpart of :meth:`after_serialize` (coroutine function)."""
 
-    async def before_deserialize_async(self, value: EncodedT, *, ctx: HandlerContext) -> tuple[bool, Any]:
+    async def before_deserialize_async(self, value: Encoded, *, ctx: HandlerContext) -> tuple[bool, Any]:
         """Async-path counterpart of :meth:`before_deserialize` (coroutine function)."""
         ...
 

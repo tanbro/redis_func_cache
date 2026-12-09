@@ -44,7 +44,7 @@ async def main():
     # 手动清理资源
     tasks = []
     for cache in ASYNC_CACHES.values():
-        client = cache.get_redis_client()
+        client = cache.get_client()
         assert is_async_client(client)
         if hasattr(client, "aclose"):
             tasks.append(client.aclose())

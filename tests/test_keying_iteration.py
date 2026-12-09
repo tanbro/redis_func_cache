@@ -62,7 +62,7 @@ def test_single_iterate_key_pairs():
 
     cache.decorate(echo)("a")
 
-    pairs = {_norm_pair(p) for p in cache.policy.iterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name)}
+    pairs = {_norm_pair(p) for p in cache.policy.iterate_key_pairs(cache.get_client(), cache.prefix, cache.name)}
     assert pairs == {_norm_pair(cache.policy.calc_key_pair(cache.prefix, cache.name, echo))}
 
 
@@ -79,22 +79,22 @@ def test_multiple_iterate_key_pairs():
     cache.decorate(echo_a)("a")
     cache.decorate(echo_b)("b")
 
-    pairs = {_norm(k) for k, _ in cache.policy.iterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name)}
+    pairs = {_norm(k) for k, _ in cache.policy.iterate_key_pairs(cache.get_client(), cache.prefix, cache.name)}
     assert pairs == {
         cache.policy.calc_key_pair(cache.prefix, cache.name, echo_a)[0],
         cache.policy.calc_key_pair(cache.prefix, cache.name, echo_b)[0],
     }
 
     # purge 之后不再枚举到任何键对
-    cache.policy.purge_all_pairs(cache.get_redis_client(), cache.prefix, cache.name)
-    assert list(cache.policy.iterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name)) == []
+    cache.policy.purge_all_pairs(cache.get_client(), cache.prefix, cache.name)
+    assert list(cache.policy.iterate_key_pairs(cache.get_client(), cache.prefix, cache.name)) == []
 
 
 def test_iterate_key_pairs_accept_any_client_type():
     """keying 层不做运行时 guard（静态窄类型负责）；基类实现不触碰客户端。"""
     cache = make_sync_cache(lru_policy)
     # 同步客户端走同步 iterate 正常返回
-    assert list(cache.policy.iterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name))
+    assert list(cache.policy.iterate_key_pairs(cache.get_client(), cache.prefix, cache.name))
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -107,7 +107,7 @@ async def test_single_aiterate_key_pairs():
 
     await cache.decorate(echo)("a")
 
-    pairs = {_norm_pair(p) for p in cache.policy.iterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name)}
+    pairs = {_norm_pair(p) for p in cache.policy.iterate_key_pairs(cache.get_client(), cache.prefix, cache.name)}
     assert pairs == {_norm_pair(cache.policy.calc_key_pair(cache.prefix, cache.name, echo))}
 
 
@@ -125,16 +125,14 @@ async def test_multiple_aiterate_key_pairs():
     await cache.decorate(echo_a)("a")
     await cache.decorate(echo_b)("b")
 
-    pairs = {
-        _norm(k) async for k, _ in cache.policy.aiterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name)
-    }
+    pairs = {_norm(k) async for k, _ in cache.policy.aiterate_key_pairs(cache.get_client(), cache.prefix, cache.name)}
     assert pairs == {
         cache.policy.calc_key_pair(cache.prefix, cache.name, echo_a)[0],
         cache.policy.calc_key_pair(cache.prefix, cache.name, echo_b)[0],
     }
 
     await cache.apurge()
-    assert [p async for p in cache.policy.aiterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name)] == []
+    assert [p async for p in cache.policy.aiterate_key_pairs(cache.get_client(), cache.prefix, cache.name)] == []
 
 
 @pytest.mark.parametrize("cache_name", ["lru", "rr"])
@@ -146,12 +144,12 @@ def test_cluster_iterate_key_pairs(cache_name):
         return x
 
     cache.decorate(echo)("a")
-    backend = resolve_sync(cache.get_redis_client())
+    adapter = resolve_sync(cache.get_client())
     try:
-        pairs = {_norm_pair(p) for p in cache.policy.iterate_key_pairs(backend, cache.prefix, cache.name)}
+        pairs = {_norm_pair(p) for p in cache.policy.iterate_key_pairs(adapter, cache.prefix, cache.name)}
         assert pairs == {_norm_pair(cache.policy.calc_key_pair(cache.prefix, cache.name, echo))}
     finally:
-        cache.policy.purge_all_pairs(backend, cache.prefix, cache.name)
+        cache.policy.purge_all_pairs(adapter, cache.prefix, cache.name)
 
 
 @pytest.mark.parametrize("cache_name", ["lru", "rr"])
@@ -168,15 +166,15 @@ def test_cluster_multiple_iterate_key_pairs(cache_name):
     cache.decorate(echo_a)("a")
     cache.decorate(echo_b)("b")
 
-    backend = resolve_sync(cache.get_redis_client())
+    adapter = resolve_sync(cache.get_client())
     try:
-        pairs = {_norm(k) for k, _ in cache.policy.iterate_key_pairs(backend, cache.prefix, cache.name)}
+        pairs = {_norm(k) for k, _ in cache.policy.iterate_key_pairs(adapter, cache.prefix, cache.name)}
         assert pairs == {
             cache.policy.calc_key_pair(cache.prefix, cache.name, echo_a)[0],
             cache.policy.calc_key_pair(cache.prefix, cache.name, echo_b)[0],
         }
     finally:
-        cache.policy.purge_all_pairs(backend, cache.prefix, cache.name)
+        cache.policy.purge_all_pairs(adapter, cache.prefix, cache.name)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -193,8 +191,8 @@ async def test_async_single_aget_size_and_aiterate():
 
         assert await cache.aget_size() == 3
 
-        backend = resolve_async(cache.get_redis_client())
-        pairs = {_norm_pair(p) async for p in cache.policy.aiterate_key_pairs(backend, cache.prefix, cache.name)}
+        adapter = resolve_async(cache.get_client())
+        pairs = {_norm_pair(p) async for p in cache.policy.aiterate_key_pairs(adapter, cache.prefix, cache.name)}
         assert pairs == {_norm_pair(cache.policy.calc_key_pair(cache.prefix, cache.name, echo))}
 
 
@@ -215,8 +213,8 @@ async def test_async_multiple_aget_size_and_aiterate():
 
         assert await cache.aget_size() == 6
 
-        backend = resolve_async(cache.get_redis_client())
-        pairs = {_norm(k) async for k, _ in cache.policy.aiterate_key_pairs(backend, cache.prefix, cache.name)}
+        adapter = resolve_async(cache.get_client())
+        pairs = {_norm(k) async for k, _ in cache.policy.aiterate_key_pairs(adapter, cache.prefix, cache.name)}
 
         assert pairs == {
             cache.policy.calc_key_pair(cache.prefix, cache.name, echo_a)[0],
@@ -241,9 +239,7 @@ async def test_async_cluster_single_keying(policy):
         assert i == await cached_echo(i)
 
     assert await cache.aget_size() == 4
-    pairs = {
-        _norm_pair(p) async for p in cache.policy.aiterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name)
-    }
+    pairs = {_norm_pair(p) async for p in cache.policy.aiterate_key_pairs(cache.get_client(), cache.prefix, cache.name)}
     assert pairs == {_norm_pair(cache.policy.calc_key_pair(cache.prefix, cache.name, echo))}
 
     assert await cache.apurge() == 2
@@ -272,9 +268,7 @@ async def test_async_cluster_multiple_keying(policy):
 
     assert await cache.aget_size() == 6
 
-    pairs = {
-        _norm(k) async for k, _ in cache.policy.aiterate_key_pairs(cache.get_redis_client(), cache.prefix, cache.name)
-    }
+    pairs = {_norm(k) async for k, _ in cache.policy.aiterate_key_pairs(cache.get_client(), cache.prefix, cache.name)}
     assert pairs == {
         cache.policy.calc_key_pair(cache.prefix, cache.name, echo_a)[0],
         cache.policy.calc_key_pair(cache.prefix, cache.name, echo_b)[0],

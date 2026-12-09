@@ -10,7 +10,7 @@ from inspect import BoundArguments, Parameter, iscoroutinefunction, signature
 from logging import getLogger
 from typing import TYPE_CHECKING, Any, Generic, cast
 
-from .adapters import BACKEND_ERRORS, resolve_async, resolve_sync
+from .adapters import CLIENT_ERRORS, resolve_async, resolve_sync
 from .constants import DEFAULT_MAXSIZE, DEFAULT_PREFIX, DEFAULT_TTL
 from .exceptions import CacheMissError
 from .handler import HandlerContext
@@ -24,19 +24,18 @@ from .serializers import (
     _serializers,
 )
 from .typing import (
-    CallableTV,
-    EncodableT,
-    EncodedT,
-    HashValueT,
-    RedisAsyncClientT,
-    RedisClientT,
-    RedisClientTV,
-    RedisSyncClientT,
+    AsyncClient,
+    CallableT,
+    ClientT,
+    Encodable,
+    Encoded,
+    HashValue,
+    SyncClient,
 )
 
 if TYPE_CHECKING:  # pragma: no cover
     from .handler import HandlerProtocol
-    from .typing import KeyT
+    from .typing import Key
 
 
 __all__ = ("RedisFuncCache",)
@@ -60,7 +59,7 @@ def _validate_key_fragment(kind: str, value: str) -> None:
         raise ValueError(f"{kind} must not contain glob or hash-tag characters: {forbidden!r}")
 
 
-class RedisFuncCache(Generic[RedisClientTV]):
+class RedisFuncCache(Generic[ClientT]):
     """A function cache class backed by Redis.
 
     This class provides a decorator-based caching mechanism for functions, storing their results in Redis.
@@ -137,8 +136,8 @@ class RedisFuncCache(Generic[RedisClientTV]):
         name: str,
         policy: Policy = lru_t_policy,
         *,
-        redis_client: RedisClientT | None = None,
-        factory: Callable[[], RedisClientTV] | None = None,
+        client: ClientT | None = None,
+        factory: Callable[[], ClientT] | None = None,
         maxsize: int = DEFAULT_MAXSIZE,
         ttl: int = DEFAULT_TTL,
         update_ttl: bool = True,
@@ -178,9 +177,9 @@ class RedisFuncCache(Generic[RedisClientTV]):
                 .. versionchanged:: 1.0
                     The argument became optional, defaulting to ``lru_t_policy``.
 
-            redis_client: Optional Redis client instance to use.
+            client: Optional Redis client instance to use.
 
-                This argument may be an already-created Redis client instance (for
+                This argument may be an already-created client instance (for
                 simple scripts/tests), or ``None`` when a ``factory`` is supplied.
 
                 A client of any supported family (:mod:`redis`, :mod:`valkey`,
@@ -192,11 +191,16 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
                 .. versionchanged:: 0.7
                     Prefer providing a ``factory`` for concurrent/production use;
-                    use ``redis_client`` only for simple cases.
+                    use ``client`` only for simple cases.
 
-            factory: Optional callable that returns a Redis client instance.
+            factory: Optional callable that returns a client instance.
 
-                If provided, the callable will be invoked every time :meth:`get_redis_client`
+                A client of any supported family, of either nature — the same
+                type :paramref:`client` takes. It fixes the cache's client
+                type: :meth:`get_client` returns exactly what the factory
+                produces.
+
+                If provided, the callable will be invoked every time :meth:`get_client`
                 is called or the cache instance requires a redis client internally.
 
                 Caution:
@@ -232,7 +236,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
                 .. versionadded:: 0.5
 
-            ignore_redis_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.BACKEND_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis server/cluster.
+            ignore_redis_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.CLIENT_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis server/cluster.
 
                 - When ``False`` (default), the error is re-raised to the caller of the decorated function.
                 - When ``True``, the error is logged and recorded in :attr:`Stats.err`, and the cache degrades gracefully:
@@ -283,7 +287,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
                       my_cache = RedisFuncCache(
                           __name__,
-                          redis_client=redis_client,
+                          client=client,
                           # here pass two callbacks to serializer
                           serializer=(my_serializer, my_deserializer),
                       )
@@ -313,20 +317,18 @@ class RedisFuncCache(Generic[RedisClientTV]):
             raise TypeError("policy must be an instance of Policy")
         self._policy = policy
         # Accept both a concrete client instance and an optional factory.
-        # Prefer `factory` when present. Keep compatibility for callers that
-        # accidentally passed a callable as `client` by emitting a DeprecationWarning
-        # and treating it as a factory.
-        self._redis_client_instance: RedisClientTV | None = None
-        self._redis_client_factory: Callable[[], RedisClientTV] | None = None
+        # Prefer `factory` when present.
+        self._client_instance: ClientT | None = None
+        self._client_factory: Callable[[], ClientT] | None = None
         # explicit factory parameter overrides instance when present
         if factory is not None:
             if not callable(factory):
                 raise TypeError("`factory` must be a callable")
-            self._redis_client_factory = factory
-        elif redis_client is not None:  # pragma: no cover
-            self._redis_client_instance = cast(RedisClientTV, redis_client)
+            self._client_factory = factory
+        elif client is not None:  # pragma: no cover
+            self._client_instance = client
         else:
-            raise RuntimeError("Either `redis_client` or `factory` must be provided.")
+            raise RuntimeError("Either `client` or `factory` must be provided.")
         # other arguments
         self.serializer = serializer
         self._handler = handler
@@ -438,7 +440,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
         """
         return self._policy
 
-    def get_redis_client(self) -> RedisClientTV:
+    def get_client(self) -> ClientT:
         """Get the redis client instance used in the cache.
 
         Returns:
@@ -457,10 +459,10 @@ class RedisFuncCache(Generic[RedisClientTV]):
         .. versionadded:: 0.5
         """
         # Prefer factory when available (recommended for concurrent use).
-        if self._redis_client_factory:
-            return self._redis_client_factory()
-        if self._redis_client_instance:
-            return self._redis_client_instance
+        if self._client_factory:
+            return self._client_factory()
+        if self._client_instance:
+            return self._client_instance
         raise RuntimeError("No redis client or factory provided.")
 
     def serialize(self, value: Any, serializer: SerializerT | None = None) -> bytes:
@@ -479,7 +481,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
             return serializer(value)
         return self._serializer(value)
 
-    def deserialize(self, data: EncodedT, deserializer: DeserializerT | None = None) -> Any:
+    def deserialize(self, data: Encoded, deserializer: DeserializerT | None = None) -> Any:
         """Deserialize the return value of the decorated function.
 
         Args:
@@ -581,7 +583,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
         user_function: Callable,
         args: tuple[Any, ...],
         kwds: dict[str, Any],
-    ) -> tuple[tuple[KeyT, KeyT], HashValueT]:
+    ) -> tuple[tuple[Key, Key], HashValue]:
         """Compute the ``(key pair, hash value)`` locating this call in the cache.
 
         Used for the handler context; the same identity is passed to the
@@ -619,7 +621,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
             field_ttl: Time-to-live (in seconds) for the cached field.
 
-            ignore_redis_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.BACKEND_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis backend.
+            ignore_redis_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.CLIENT_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis backend.
 
                 - When :data:`None` (default), fall back to the instance-level :attr:`ignore_redis_errors` setting.
                 - When ``False``, the error is re-raised to the caller.
@@ -645,8 +647,8 @@ class RedisFuncCache(Generic[RedisClientTV]):
         stats = self._stats.get()
         if ignore_redis_errors is None:
             ignore_redis_errors = self.ignore_redis_errors
-        redis_client = self.get_redis_client()
-        backend = resolve_sync(redis_client, reason="The sync execution path requires a synchronous redis client")
+        client = self.get_client()
+        adapter = resolve_sync(client, reason="The sync execution path requires a synchronous redis client")
         if stats:
             stats.count += 1
         handler = self._handler if handler is None else handler
@@ -659,7 +661,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
         if mode.read:
             try:
                 cached = self.policy.get(
-                    backend,
+                    adapter,
                     self.prefix,
                     self.name,
                     user_function,
@@ -670,7 +672,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
                     options=options,
                     located=(keys, hash_value),
                 )
-            except BACKEND_ERRORS as error:
+            except CLIENT_ERRORS as error:
                 if stats:
                     stats.err += 1
                 if ignore_redis_errors:
@@ -722,17 +724,17 @@ class RedisFuncCache(Generic[RedisClientTV]):
             else:
                 handled, value = False, exec_retval
             if handled:
-                user_retval_serialized = cast(EncodableT, value)
+                user_retval_serialized = cast(Encodable, value)
             else:
                 user_retval_serialized = self.serialize(value, serialize_func)
                 # --- after_serialize ---
                 # Returns the replacement value directly; no handled flag since
                 # no library default step remains to skip.
                 if handler is not None:
-                    user_retval_serialized = cast(EncodableT, handler.after_serialize(user_retval_serialized, ctx=ctx))
+                    user_retval_serialized = cast(Encodable, handler.after_serialize(user_retval_serialized, ctx=ctx))
             try:
                 self.policy.put(
-                    backend,
+                    adapter,
                     self.prefix,
                     self.name,
                     user_function,
@@ -746,7 +748,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
                     options=options,
                     located=(keys, hash_value),
                 )
-            except BACKEND_ERRORS as error:
+            except CLIENT_ERRORS as error:
                 if stats:
                     stats.err += 1
                 if ignore_redis_errors:
@@ -776,8 +778,8 @@ class RedisFuncCache(Generic[RedisClientTV]):
         stats = self._stats.get()
         if ignore_redis_errors is None:
             ignore_redis_errors = self.ignore_redis_errors
-        redis_client = self.get_redis_client()
-        backend = resolve_async(redis_client, reason="The async execution path requires an asynchronous redis client")
+        client = self.get_client()
+        adapter = resolve_async(client, reason="The async execution path requires an asynchronous redis client")
         if stats:
             stats.count += 1
         handler = handler if handler is not None else self._handler
@@ -790,7 +792,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
         if mode.read:
             try:
                 cached = await self.policy.aget(
-                    backend,
+                    adapter,
                     self.prefix,
                     self.name,
                     user_function,
@@ -801,7 +803,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
                     options=options,
                     located=(keys, hash_value),
                 )
-            except BACKEND_ERRORS as error:
+            except CLIENT_ERRORS as error:
                 if stats:
                     stats.err += 1
                 if ignore_redis_errors:
@@ -853,7 +855,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
             else:
                 handled, value = False, user_retval
             if handled:
-                user_retval_serialized = cast(EncodableT, value)
+                user_retval_serialized = cast(Encodable, value)
             else:
                 user_retval_serialized = self.serialize(value, serialize_func)
                 # --- after_serialize ---
@@ -861,11 +863,11 @@ class RedisFuncCache(Generic[RedisClientTV]):
                 # no library default step remains to skip.
                 if handler is not None:
                     user_retval_serialized = cast(
-                        EncodableT, await handler.after_serialize_async(user_retval_serialized, ctx=ctx)
+                        Encodable, await handler.after_serialize_async(user_retval_serialized, ctx=ctx)
                     )
             try:
                 await self.policy.aput(
-                    backend,
+                    adapter,
                     self.prefix,
                     self.name,
                     user_function,
@@ -879,7 +881,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
                     options=options,
                     located=(keys, hash_value),
                 )
-            except BACKEND_ERRORS as error:
+            except CLIENT_ERRORS as error:
                 if stats:
                     stats.err += 1
                 if ignore_redis_errors:
@@ -893,7 +895,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
     def decorate(
         self,
-        user_function: CallableTV | None = None,
+        user_function: CallableT | None = None,
         /,
         *,
         serializer: SerializerSetterValueT | None = None,
@@ -903,7 +905,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
         excludes: Sequence[str] | None = None,
         excludes_positional: Sequence[int] | None = None,
         **options,
-    ) -> CallableTV:
+    ) -> CallableT:
         """Decorate the given function with caching.
 
         Args:
@@ -939,7 +941,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
                 .. versionadded:: 0.5
 
-            ignore_redis_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.BACKEND_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis backend.
+            ignore_redis_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.CLIENT_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis backend.
 
                 - When :data:`None` (default), fall back to the instance-level :attr:`ignore_redis_errors` setting.
                 - When ``False``, the error is re-raised to the caller.
@@ -997,7 +999,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
                 from redis_func_cache import RedisFuncCache
 
-                cache = RedisFuncCache("my_cache", MyPolicy(), redis_client=redis_client)
+                cache = RedisFuncCache("my_cache", MyPolicy(), client=client)
 
             We can use it as a decorator, either the instance itself or the :meth:`decorate` method, with or without parentheses::
 
@@ -1049,7 +1051,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
         if field_ttl < 0:
             raise ValueError("ttl must be a non-negative integer")
 
-        def decorator(user_func: CallableTV) -> CallableTV:
+        def decorator(user_func: CallableT) -> CallableT:
             if is_staticmethod := isinstance(user_func, staticmethod):
                 wrapped_func = user_func.__func__
             else:
@@ -1097,12 +1099,12 @@ class RedisFuncCache(Generic[RedisClientTV]):
                 decorated = wrapper
 
             if is_staticmethod:
-                return cast(CallableTV, staticmethod(decorated))
-            return cast(CallableTV, decorated)
+                return cast(CallableT, staticmethod(decorated))
+            return cast(CallableT, decorated)
 
         if user_function is None:
-            return cast(CallableTV, decorator)
-        return cast(CallableTV, decorator(user_function))
+            return cast(CallableT, decorator)
+        return cast(CallableT, decorator(user_function))
 
     __call__ = decorate
 
@@ -1250,7 +1252,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
         finally:
             self._stats.reset(token)
 
-    def purge(self, batch_size: int = 500, redis_client: RedisSyncClientT | None = None) -> int:
+    def purge(self, batch_size: int = 500, client: SyncClient | None = None) -> int:
         """Delete every Redis key this cache owns.
 
         A convenience delegating to :meth:`Policy.purge_all_pairs
@@ -1259,7 +1261,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
         Args:
             batch_size: The number of keys per deletion command.
-            redis_client: Optional Redis client of the same kind as the cache's
+            client: Optional Redis client of the same kind as the cache's
                 own (checked statically); obtained from the cache when omitted.
 
         Returns:
@@ -1267,18 +1269,18 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
         .. versionadded:: 1.0
         """
-        backend = resolve_sync(self.get_redis_client() if redis_client is None else redis_client)
-        return self.policy.purge_all_pairs(backend, self.prefix, self.name, batch_size)
+        adapter = resolve_sync(self.get_client() if client is None else client)
+        return self.policy.purge_all_pairs(adapter, self.prefix, self.name, batch_size)
 
-    async def apurge(self, batch_size: int = 500, redis_client: RedisAsyncClientT | None = None) -> int:
+    async def apurge(self, batch_size: int = 500, client: AsyncClient | None = None) -> int:
         """Async version of :meth:`purge`.
 
         .. versionadded:: 1.0
         """
-        backend = resolve_async(self.get_redis_client() if redis_client is None else redis_client)
-        return await self.policy.apurge_all_pairs(backend, self.prefix, self.name, batch_size)
+        adapter = resolve_async(self.get_client() if client is None else client)
+        return await self.policy.apurge_all_pairs(adapter, self.prefix, self.name, batch_size)
 
-    def get_size(self, redis_client: RedisSyncClientT | None = None) -> int:
+    def get_size(self, client: SyncClient | None = None) -> int:
         """Get the number of items in the cache synchronously.
 
         A convenience delegating to :meth:`Policy.get_size
@@ -1286,7 +1288,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
         the full description.
 
         Args:
-            redis_client: Optional Redis client of the same kind as the cache's
+            client: Optional Redis client of the same kind as the cache's
                 own (checked statically); obtained from the cache when omitted.
 
         Returns:
@@ -1294,18 +1296,18 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
         .. versionadded:: 1.0
         """
-        backend = resolve_sync(self.get_redis_client() if redis_client is None else redis_client)
-        return self.policy.get_size(backend, self.prefix, self.name)
+        adapter = resolve_sync(self.get_client() if client is None else client)
+        return self.policy.get_size(adapter, self.prefix, self.name)
 
-    async def aget_size(self, redis_client: RedisAsyncClientT | None = None) -> int:
+    async def aget_size(self, client: AsyncClient | None = None) -> int:
         """Async version of :meth:`get_size`.
 
         .. versionadded:: 1.0
         """
-        backend = resolve_async(self.get_redis_client() if redis_client is None else redis_client)
-        return await self.policy.aget_size(backend, self.prefix, self.name)
+        adapter = resolve_async(self.get_client() if client is None else client)
+        return await self.policy.aget_size(adapter, self.prefix, self.name)
 
-    def vacuum(self, batch_size: int = 500, redis_client: RedisSyncClientT | None = None) -> int:
+    def vacuum(self, batch_size: int = 500, client: SyncClient | None = None) -> int:
         """Remove ZSET members whose hash fields have expired ("ghost" entries).
 
         A convenience delegating to :meth:`Policy.vacuum_all_pairs
@@ -1314,7 +1316,7 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
         Args:
             batch_size: The number of members to fetch per scan step.
-            redis_client: Optional Redis client of the same kind as the cache's
+            client: Optional Redis client of the same kind as the cache's
                 own (checked statically); obtained from the cache when omitted.
 
         Returns:
@@ -1322,13 +1324,13 @@ class RedisFuncCache(Generic[RedisClientTV]):
 
         .. versionadded:: 1.0
         """
-        backend = resolve_sync(self.get_redis_client() if redis_client is None else redis_client)
-        return self.policy.vacuum_all_pairs(backend, self.prefix, self.name, batch_size)
+        adapter = resolve_sync(self.get_client() if client is None else client)
+        return self.policy.vacuum_all_pairs(adapter, self.prefix, self.name, batch_size)
 
-    async def avacuum(self, batch_size: int = 500, redis_client: RedisAsyncClientT | None = None) -> int:
+    async def avacuum(self, batch_size: int = 500, client: AsyncClient | None = None) -> int:
         """Async version of :meth:`vacuum`.
 
         .. versionadded:: 1.0
         """
-        backend = resolve_async(self.get_redis_client() if redis_client is None else redis_client)
-        return await self.policy.avacuum_all_pairs(backend, self.prefix, self.name, batch_size)
+        adapter = resolve_async(self.get_client() if client is None else client)
+        return await self.policy.avacuum_all_pairs(adapter, self.prefix, self.name, batch_size)

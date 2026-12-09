@@ -56,23 +56,23 @@ def async_client() -> Generator:
 @pytest.mark.parametrize("fragment", BAD_FRAGMENTS)
 def test_prefix_rejects_glob_and_hash_tag_characters(sync_client, fragment):
     with pytest.raises(ValueError, match="glob or hash-tag"):
-        RedisFuncCache(name="validation-test", policy=lru_policy, redis_client=sync_client, prefix=fragment)
+        RedisFuncCache(name="validation-test", policy=lru_policy, client=sync_client, prefix=fragment)
 
 
 @pytest.mark.parametrize("fragment", BAD_FRAGMENTS)
 def test_name_rejects_glob_and_hash_tag_characters(sync_client, fragment):
     with pytest.raises(ValueError, match="glob or hash-tag"):
-        RedisFuncCache(name=fragment, policy=lru_policy, redis_client=sync_client)
+        RedisFuncCache(name=fragment, policy=lru_policy, client=sync_client)
 
 
 def test_prefix_and_name_accept_plain_fragments(sync_client):
-    cache = RedisFuncCache(name="app-1", policy=lru_policy, redis_client=sync_client, prefix="rfc:")
+    cache = RedisFuncCache(name="app-1", policy=lru_policy, client=sync_client, prefix="rfc:")
     assert cache.prefix == "rfc:"
     assert cache.name == "app-1"
 
 
 def test_sync_decorated_function_rejects_async_client(async_client):
-    cache = RedisFuncCache("validation-test", lru_policy, redis_client=async_client)
+    cache = RedisFuncCache("validation-test", lru_policy, client=async_client)
 
     @cache
     def echo(x):
@@ -84,7 +84,7 @@ def test_sync_decorated_function_rejects_async_client(async_client):
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_async_decorated_function_rejects_sync_client(sync_client):
-    cache = RedisFuncCache("validation-test", lru_policy, redis_client=sync_client)
+    cache = RedisFuncCache("validation-test", lru_policy, client=sync_client)
 
     @cache
     async def aecho(x):
@@ -95,25 +95,25 @@ async def test_async_decorated_function_rejects_sync_client(sync_client):
 
 
 def test_purge_rejects_wrong_client_kind(async_client):
-    cache = RedisFuncCache("validation-test", lru_policy, redis_client=async_client)
+    cache = RedisFuncCache("validation-test", lru_policy, client=async_client)
     with pytest.raises(TypeError, match="synchronous"):
-        cache.purge(redis_client=async_client)
+        cache.purge(client=async_client)
 
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_apurge_rejects_wrong_client_kind(sync_client):
-    cache = RedisFuncCache("validation-test", lru_policy, redis_client=sync_client)
+    cache = RedisFuncCache("validation-test", lru_policy, client=sync_client)
     with pytest.raises(TypeError, match="asynchronous"):
-        await cache.apurge(redis_client=sync_client)
+        await cache.apurge(client=sync_client)
 
 
 def test_get_size_rejects_wrong_client_kind(async_client):
-    cache = RedisFuncCache("validation-test", lru_policy, redis_client=async_client)
+    cache = RedisFuncCache("validation-test", lru_policy, client=async_client)
     with pytest.raises(TypeError, match="synchronous"):
-        cache.get_size(redis_client=async_client)
+        cache.get_size(client=async_client)
 
 
 def test_vacuum_rejects_wrong_client_kind(async_client):
-    cache = RedisFuncCache("validation-test", lru_policy, redis_client=async_client)
+    cache = RedisFuncCache("validation-test", lru_policy, client=async_client)
     with pytest.raises(TypeError, match="synchronous"):
-        cache.vacuum(redis_client=async_client)
+        cache.vacuum(client=async_client)

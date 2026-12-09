@@ -266,7 +266,7 @@ Core classes:
 ```mermaid
 classDiagram
     class RedisFuncCache {
-        -redis_client: RedisClientTV
+        -redis_client: ClientT
         -policy: Policy
         -serializer: SerializerPairT
         +__init__(name, policy, redis_client, serializer)
@@ -283,8 +283,8 @@ classDiagram
         +scripts: Scripts
         +locate(prefix, name, f, args, kwds) -> Tuple~keys, hash~
         +calc_key_pair(prefix, name, f, args, kwds) -> Tuple~str, str~
-        +calc_hash(f, args, kwds) -> KeyT
-        +get(client, prefix, name, f, args, kwds) -> EncodedT | None
+        +calc_hash(f, args, kwds) -> HashValue
+        +get(client, prefix, name, f, args, kwds) -> Encoded | None
         +put(client, prefix, name, f, value, args, kwds) -> None
         +purge_all_pairs(client, prefix, name) -> int
         +purge_one_pair(client, index_key, value_key) -> int
@@ -301,7 +301,7 @@ classDiagram
     class Hasher {
         <<interface>>
         __hash_config__: HashConfig
-        +calc_hash(f, args, kwds) -> KeyT
+        +calc_hash(f, args, kwds) -> HashValue
     }
 
     class Scripts {
@@ -387,8 +387,8 @@ Decorator and proxy:
 ```mermaid
 classDiagram
     class RedisFuncCache {
-        +__call__(user_function) -> CallableTV
-        +decorate(user_function) -> CallableTV
+        +__call__(user_function) -> CallableT
+        +decorate(user_function) -> CallableT
     }
 
     class Wrapper {

@@ -1,4 +1,4 @@
-"""Backend resolution: family detection, memoization, and rejection.
+"""Adapter resolution: family detection, memoization, and rejection.
 
 These tests run without a live server — resolution is a local operation. The
 valkey family is exercised when its extra is installed (it is, with
@@ -22,14 +22,14 @@ has_glide = importlib.util.find_spec("glide") is not None and importlib.util.fin
 
 def test_bare_sync_client_resolves_to_sync_backend():
     client = bare_sync_client()
-    backend = resolve(client)
-    assert backend.is_async is False
+    adapter = resolve(client)
+    assert adapter.is_async is False
 
 
 def test_bare_async_client_resolves_to_async_backend():
     client = bare_async_client()
-    backend = resolve(client)
-    assert backend.is_async is True
+    adapter = resolve(client)
+    assert adapter.is_async is True
 
 
 def test_resolution_is_memoized_per_client_instance():
@@ -92,37 +92,37 @@ def test_valkey_family_resolves_to_its_own_backend():
     from valkey import Valkey
     from valkey.asyncio import Valkey as AsyncValkey
 
-    from redis_func_cache.adapters.valkey import AsyncValkeyBackend, ValkeyBackend
+    from redis_func_cache.adapters.valkey import AsyncValkeyAdapter, ValkeyAdapter
 
     sync_client = Valkey()
     sync_backend = resolve(sync_client)
     async_backend = resolve(AsyncValkey())
-    assert type(sync_backend) is ValkeyBackend
+    assert type(sync_backend) is ValkeyAdapter
     assert sync_backend.is_async is False
-    assert type(async_backend) is AsyncValkeyBackend
+    assert type(async_backend) is AsyncValkeyAdapter
     assert async_backend.is_async is True
-    # The memoization map is shared across families: same instance, same backend.
+    # The memoization map is shared across families: same instance, same adapter.
     assert resolve(sync_client) is sync_backend
 
 
 @pytest.mark.skipif(not has_valkey, reason="valkey extra is not installed")
 def test_valkey_backend_passthrough_calls(mocker):
-    """The valkey backend delegates every contract method to the wrapped client."""
-    from redis_func_cache.adapters.valkey import ValkeyBackend
+    """The valkey adapter delegates every contract method to the wrapped client."""
+    from redis_func_cache.adapters.valkey import ValkeyAdapter
 
     client = mocker.MagicMock()
-    backend = ValkeyBackend(client)
-    backend.register_script("return 1")
+    adapter = ValkeyAdapter(client)
+    adapter.register_script("return 1")
     client.register_script.assert_called_once_with("return 1")
-    backend.scan_iter(match="a:*")
+    adapter.scan_iter(match="a:*")
     client.scan_iter.assert_called_once_with(match="a:*")
-    backend.delete("k1", "k2")
+    adapter.delete("k1", "k2")
     client.delete.assert_called_once_with("k1", "k2")
-    backend.unlink("k1")
+    adapter.unlink("k1")
     client.unlink.assert_called_once_with("k1")
-    backend.scard("s")
+    adapter.scard("s")
     client.scard.assert_called_once_with("s")
-    backend.zcard("z")
+    adapter.zcard("z")
     client.zcard.assert_called_once_with("z")
 
 
@@ -132,7 +132,7 @@ def test_glide_family_resolves_to_its_own_backend():
     from glide import GlideClient  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
     from glide_sync import GlideClient as SyncGlideClient  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
-    from redis_func_cache.adapters.glide import AsyncGlideBackend, GlideBackend
+    from redis_func_cache.adapters.glide import AsyncGlideAdapter, GlideAdapter
 
     # GLIDE 2.x requires the ``create`` classmethods: a plain constructor call
     # yields a hollow instance (NULL native pointer).
@@ -140,9 +140,9 @@ def test_glide_family_resolves_to_its_own_backend():
     async_client = asyncio.run(GlideClient.create(_glide_async_config(lazy=True)))
     sync_backend = resolve(sync_client)
     async_backend = resolve(async_client)
-    assert type(sync_backend) is GlideBackend
+    assert type(sync_backend) is GlideAdapter
     assert sync_backend.is_async is False
-    assert type(async_backend) is AsyncGlideBackend
+    assert type(async_backend) is AsyncGlideAdapter
     assert async_backend.is_async is True
     assert resolve(sync_client) is sync_backend
     sync_client.close()
@@ -154,23 +154,23 @@ def test_glide_family_resolves_to_its_own_backend():
 @pytest.mark.skipif(not has_glide, reason="glide extra is not installed")
 def test_glide_backend_shape_adaptation(mocker):
     """GLIDE's list-shaped delete/unlink and invoke_script wrap into contract shapes."""
-    from redis_func_cache.adapters.glide import GlideBackend
+    from redis_func_cache.adapters.glide import GlideAdapter
 
     client = mocker.MagicMock()
-    backend = GlideBackend(client)
-    script = backend.register_script("return 1")
+    adapter = GlideAdapter(client)
+    script = adapter.register_script("return 1")
     script(keys=("k",), args=(1,))
     called_script, called_kwargs = client.invoke_script.call_args.args[0], client.invoke_script.call_args.kwargs
     # int ARGV entries are encoded the way redis-py's encoder does
     assert called_kwargs == {"keys": ["k"], "args": [b"1"]}
     assert called_script is not None
-    backend.delete("k1", "k2")
+    adapter.delete("k1", "k2")
     client.delete.assert_called_once_with(["k1", "k2"])
-    backend.unlink("k1")
+    adapter.unlink("k1")
     client.unlink.assert_called_once_with(["k1"])
-    backend.scard("s")
+    adapter.scard("s")
     client.scard.assert_called_once_with("s")
-    backend.zcard("z")
+    adapter.zcard("z")
     client.zcard.assert_called_once_with("z")
 
 

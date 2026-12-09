@@ -288,7 +288,7 @@ class MyHasher(Hasher):
 
 my_custom_hash_policy = Policy(SingleKeying("my-lru2"), MyHasher(), LruScripts())
 
-my_custom_hash_cache = RedisFuncCache(__name__, my_custom_hash_policy, redis_client=redis_client)
+my_custom_hash_cache = RedisFuncCache(__name__, my_custom_hash_policy, client=redis_client)
 
 redis_client = Redis.from_url("redis://")
 

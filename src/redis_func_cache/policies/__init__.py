@@ -65,16 +65,16 @@ from typing import TYPE_CHECKING, Any, cast
 from ..hashing import Hasher
 from ..keying import Keying
 from ..scripts import Scripts, build_get_args, build_put_args
-from ..typing import AsyncCacheScriptT, EncodedT, SyncCacheScriptT
+from ..typing import AsyncCacheScript, Encoded, SyncCacheScript
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..typing import (
-        AsyncBackendT,
-        EncodableT,
-        HashValueT,
-        KeyNameT,
-        KeyT,
-        SyncBackendT,
+        AsyncAdapter,
+        Encodable,
+        HashValue,
+        Key,
+        KeyName,
+        SyncAdapter,
     )
 
 __all__ = ("Policy",)
@@ -90,17 +90,17 @@ class Policy:
         enumerates key names, supplied by :class:`RedisFuncCache` at each call.
         Preset policy instances are therefore safe to share across caches.
 
-    .. admonition:: Backend lifecycle contract
+    .. admonition:: Adapter lifecycle contract
 
-        Every method that talks to Redis takes the backend as an explicit
-        ``backend`` argument — supplied by :class:`RedisFuncCache`, which
-        resolves it from the user's ``redis_client`` or ``factory``. Policy
-        code must **never** obtain a backend itself and must **never** store
-        a backend on the instance: with a ``factory``, clients are
+        Every method that talks to Redis takes the adapter as an explicit
+        ``adapter`` argument — supplied by :class:`RedisFuncCache`, which
+        resolves it from the user's ``client`` or ``factory``. Policy
+        code must **never** obtain a adapter itself and must **never** store
+        a adapter on the instance: with a ``factory``, clients are
         per-operation and must not outlive the call. The only cacheable
         artifacts are client-independent ones (script *text*, key names).
         Registered script objects are cached inside :attr:`scripts`, keyed
-        weakly by backend, so they never outlive the backend they were
+        weakly by adapter, so they never outlive the adapter they were
         registered against.
 
     .. versionadded:: 1.0
@@ -145,7 +145,7 @@ class Policy:
         fn: Callable | None = None,
         args: tuple[Any, ...] | None = None,
         kwds: dict[str, Any] | None = None,
-    ) -> HashValueT:
+    ) -> HashValue:
         """Calculate the sub-key hash for the function and its arguments.
 
         Delegates to :attr:`hasher`.
@@ -190,7 +190,7 @@ class Policy:
         """
         return self.keying.calc_key_pair(prefix, name, fn, args, kwds)
 
-    def iterate_key_pairs(self, backend: SyncBackendT, prefix: str, name: str) -> Iterator[tuple[KeyNameT, KeyNameT]]:
+    def iterate_key_pairs(self, adapter: SyncAdapter, prefix: str, name: str) -> Iterator[tuple[KeyName, KeyName]]:
         """Iterate over the (index key, value key) pairs owned by this policy.
 
         The read-only twin of :meth:`purge_all_pairs`: used internally by
@@ -200,7 +200,7 @@ class Policy:
         :meth:`Keying.iterate_key_pairs <redis_func_cache.keying.Keying.iterate_key_pairs>`.
 
         Args:
-            backend: The synchronous backend resolved from the bound cache's client.
+            adapter: The synchronous adapter resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
 
@@ -208,20 +208,20 @@ class Policy:
             Iterator of (index key, value key) pairs.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        return self.keying.iterate_key_pairs(backend, prefix, name)
+        return self.keying.iterate_key_pairs(adapter, prefix, name)
 
     def aiterate_key_pairs(
-        self, backend: AsyncBackendT, prefix: str, name: str
-    ) -> AsyncIterator[tuple[KeyNameT, KeyNameT]]:
+        self, adapter: AsyncAdapter, prefix: str, name: str
+    ) -> AsyncIterator[tuple[KeyName, KeyName]]:
         """Async version of :meth:`iterate_key_pairs`.
 
         Not a coroutine: returns the async iterator directly, so callers can
         ``async for`` over it without awaiting first.
 
         Args:
-            backend: The asynchronous backend resolved from the bound cache's client.
+            adapter: The asynchronous adapter resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
 
@@ -229,15 +229,15 @@ class Policy:
             Async iterator of (index key, value key) pairs.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        return self.keying.aiterate_key_pairs(backend, prefix, name)
+        return self.keying.aiterate_key_pairs(adapter, prefix, name)
 
-    def purge_all_pairs(self, backend: SyncBackendT, prefix: str, name: str, batch_size: int = 500) -> int:
+    def purge_all_pairs(self, adapter: SyncAdapter, prefix: str, name: str, batch_size: int = 500) -> int:
         """Purge the cache synchronously. Delegates to :attr:`keying`.
 
         Args:
-            backend: The synchronous backend resolved from the bound cache's client.
+            adapter: The synchronous adapter resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of keys per deletion command.
@@ -246,15 +246,15 @@ class Policy:
             Number of keys deleted.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        return self.keying.purge_all_pairs(backend, prefix, name, batch_size)
+        return self.keying.purge_all_pairs(adapter, prefix, name, batch_size)
 
-    async def apurge_all_pairs(self, backend: AsyncBackendT, prefix: str, name: str, batch_size: int = 500) -> int:
+    async def apurge_all_pairs(self, adapter: AsyncAdapter, prefix: str, name: str, batch_size: int = 500) -> int:
         """Async version of :meth:`purge_all_pairs`.
 
         Args:
-            backend: The asynchronous backend resolved from the bound cache's client.
+            adapter: The asynchronous adapter resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of keys per deletion command.
@@ -263,11 +263,11 @@ class Policy:
             Number of keys deleted.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        return await self.keying.apurge_all_pairs(backend, prefix, name, batch_size)
+        return await self.keying.apurge_all_pairs(adapter, prefix, name, batch_size)
 
-    def purge_one_pair(self, backend: SyncBackendT, index_key: KeyNameT, value_key: KeyNameT) -> int:
+    def purge_one_pair(self, adapter: SyncAdapter, index_key: KeyName, value_key: KeyName) -> int:
         """Delete one (index, value) key pair outright.
 
         The granularity counterpart of :meth:`vacuum_one_pair`: where vacuum
@@ -278,7 +278,7 @@ class Policy:
         span several pairs; the caller knows exactly which one is deleted).
 
         Args:
-            backend: The synchronous backend resolved from the bound cache's client.
+            adapter: The synchronous adapter resolved from the bound cache's client.
             index_key: The index key (ZSET, or SET for the RR family).
             value_key: The value key (HASH).
 
@@ -287,13 +287,13 @@ class Policy:
 
         .. versionadded:: 1.0
         """
-        return backend.unlink(index_key, value_key)
+        return adapter.unlink(index_key, value_key)
 
-    async def apurge_one_pair(self, backend: AsyncBackendT, index_key: KeyNameT, value_key: KeyNameT) -> int:
+    async def apurge_one_pair(self, adapter: AsyncAdapter, index_key: KeyName, value_key: KeyName) -> int:
         """Async version of :meth:`purge_one_pair`.
 
         Args:
-            backend: The asynchronous backend resolved from the bound cache's client.
+            adapter: The asynchronous adapter resolved from the bound cache's client.
             index_key: The index key (ZSET, or SET for the RR family).
             value_key: The value key (HASH).
 
@@ -302,21 +302,21 @@ class Policy:
 
         .. versionadded:: 1.0
         """
-        return await backend.unlink(index_key, value_key)
+        return await adapter.unlink(index_key, value_key)
 
-    def _fetch_index_size(self, backend: SyncBackendT, index_key: KeyNameT) -> int:
+    def _fetch_index_size(self, adapter: SyncAdapter, index_key: KeyName) -> int:
         """Cardinality of one index structure — ``ZCARD``, or ``SCARD`` for the RR family."""
         if self.scripts.index_structure == "set":
-            return backend.scard(index_key)
-        return backend.zcard(index_key)
+            return adapter.scard(index_key)
+        return adapter.zcard(index_key)
 
-    async def _afetch_index_size(self, backend: AsyncBackendT, index_key: KeyNameT) -> int:
+    async def _afetch_index_size(self, adapter: AsyncAdapter, index_key: KeyName) -> int:
         """Async version of :meth:`_fetch_index_size`."""
         if self.scripts.index_structure == "set":
-            return await backend.scard(index_key)
-        return await backend.zcard(index_key)
+            return await adapter.scard(index_key)
+        return await adapter.zcard(index_key)
 
-    def get_size(self, backend: SyncBackendT, prefix: str, name: str) -> int:
+    def get_size(self, adapter: SyncAdapter, prefix: str, name: str) -> int:
         """Get the number of items in the cache synchronously.
 
         Reports the sum of the index structure cardinalities (``ZCARD``, or
@@ -330,7 +330,7 @@ class Policy:
         twice the entry count — neither number is the live-value count.
 
         Args:
-            backend: The synchronous backend resolved from the bound cache's client.
+            adapter: The synchronous adapter resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
 
@@ -338,18 +338,18 @@ class Policy:
             Number of items in the cache.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         return sum(
-            self._fetch_index_size(backend, index_key)
-            for index_key, _ in self.keying.iterate_key_pairs(backend, prefix, name)
+            self._fetch_index_size(adapter, index_key)
+            for index_key, _ in self.keying.iterate_key_pairs(adapter, prefix, name)
         )
 
-    async def aget_size(self, backend: AsyncBackendT, prefix: str, name: str) -> int:
+    async def aget_size(self, adapter: AsyncAdapter, prefix: str, name: str) -> int:
         """Async version of :meth:`get_size`; see it for the size semantics.
 
         Args:
-            backend: The asynchronous backend resolved from the bound cache's client.
+            adapter: The asynchronous adapter resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
 
@@ -357,11 +357,11 @@ class Policy:
             Number of items in the cache.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         total = 0
-        async for index_key, _ in self.keying.aiterate_key_pairs(backend, prefix, name):
-            total += await self._afetch_index_size(backend, index_key)
+        async for index_key, _ in self.keying.aiterate_key_pairs(adapter, prefix, name):
+            total += await self._afetch_index_size(adapter, index_key)
         return total
 
     # --- entry-level IO: script invocation and per-pair maintenance ---------
@@ -373,7 +373,7 @@ class Policy:
         fn: Callable | None = None,
         args: tuple[Any, ...] | None = None,
         kwds: dict[str, Any] | None = None,
-    ) -> tuple[tuple[KeyT, KeyT], HashValueT]:
+    ) -> tuple[tuple[Key, Key], HashValue]:
         """Compute the ``(key pair, hash value)`` locating one call in the cache.
 
         A pure query combining :meth:`calc_key_pair` and :meth:`calc_hash` —
@@ -398,7 +398,7 @@ class Policy:
 
     def get(
         self,
-        backend: SyncBackendT,
+        adapter: SyncAdapter,
         prefix: str,
         name: str,
         fn: Callable | None = None,
@@ -408,8 +408,8 @@ class Policy:
         update_ttl: bool,
         ttl: int,
         options: Mapping[str, Any] | None = None,
-        located: tuple[tuple[KeyT, KeyT], HashValueT] | None = None,
-    ) -> EncodedT | None:
+        located: tuple[tuple[Key, Key], HashValue] | None = None,
+    ) -> Encoded | None:
         """Attempt one cache read: run the get Lua script for this call.
 
         Registers the get script against the given client (cached per client)
@@ -417,7 +417,7 @@ class Policy:
         :func:`~redis_func_cache.scripts.build_get_args`.
 
         Args:
-            backend: The synchronous backend resolved from the bound cache's client.
+            adapter: The synchronous adapter resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             fn: The function being cached.
@@ -435,17 +435,17 @@ class Policy:
             The serialized hit value, or :data:`None` on a miss.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         if located is None:
             located = self.locate(prefix, name, fn, args, kwds)
         keys, hash_value = located
-        get_script, _ = self.scripts.register_scripts(backend)
-        return cast(EncodedT | None, get_script(keys=keys, args=build_get_args(update_ttl, ttl, hash_value, options)))
+        get_script, _ = self.scripts.register_scripts(adapter)
+        return cast(Encoded | None, get_script(keys=keys, args=build_get_args(update_ttl, ttl, hash_value, options)))
 
     async def aget(
         self,
-        backend: AsyncBackendT,
+        adapter: AsyncAdapter,
         prefix: str,
         name: str,
         fn: Callable | None = None,
@@ -455,37 +455,37 @@ class Policy:
         update_ttl: bool,
         ttl: int,
         options: Mapping[str, Any] | None = None,
-        located: tuple[tuple[KeyT, KeyT], HashValueT] | None = None,
-    ) -> EncodedT | None:
+        located: tuple[tuple[Key, Key], HashValue] | None = None,
+    ) -> Encoded | None:
         """Async version of :meth:`get`; see it for the semantics of ``located``.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         if located is None:
             located = self.locate(prefix, name, fn, args, kwds)
         keys, hash_value = located
-        get_script, _ = self.scripts.register_scripts(backend)
+        get_script, _ = self.scripts.register_scripts(adapter)
         return cast(
-            EncodedT | None, await get_script(keys=keys, args=build_get_args(update_ttl, ttl, hash_value, options))
+            Encoded | None, await get_script(keys=keys, args=build_get_args(update_ttl, ttl, hash_value, options))
         )
 
     def put(
         self,
-        backend: SyncBackendT,
+        adapter: SyncAdapter,
         prefix: str,
         name: str,
         fn: Callable | None = None,
         args: tuple[Any, ...] | None = None,
         kwds: dict[str, Any] | None = None,
         *,
-        value: EncodableT,
+        value: Encodable,
         maxsize: int,
         update_ttl: bool,
         ttl: int,
         field_ttl: int = 0,
         options: Mapping[str, Any] | None = None,
-        located: tuple[tuple[KeyT, KeyT], HashValueT] | None = None,
+        located: tuple[tuple[Key, Key], HashValue] | None = None,
     ) -> None:
         """Store one call result: run the put Lua script for this call.
 
@@ -496,7 +496,7 @@ class Policy:
         JSON goes last — the Lua scripts rely on that fixed layout.
 
         Args:
-            backend: The synchronous backend resolved from the bound cache's client.
+            adapter: The synchronous adapter resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             fn: The function being cached.
@@ -516,13 +516,13 @@ class Policy:
                 :meth:`Scripts.calc_ext_args`.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         if located is None:
             located = self.locate(prefix, name, fn, args, kwds)
         keys, hash_value = located
         ext_args = self.scripts.calc_ext_args(fn, args, kwds, options=options)
-        _, put_script = self.scripts.register_scripts(backend)
+        _, put_script = self.scripts.register_scripts(adapter)
         put_script(
             keys=keys,
             args=build_put_args(maxsize, update_ttl, ttl, hash_value, value, field_ttl, ext_args, options),
@@ -530,31 +530,31 @@ class Policy:
 
     async def aput(
         self,
-        backend: AsyncBackendT,
+        adapter: AsyncAdapter,
         prefix: str,
         name: str,
         fn: Callable | None = None,
         args: tuple[Any, ...] | None = None,
         kwds: dict[str, Any] | None = None,
         *,
-        value: EncodableT,
+        value: Encodable,
         maxsize: int,
         update_ttl: bool,
         ttl: int,
         field_ttl: int = 0,
         options: Mapping[str, Any] | None = None,
-        located: tuple[tuple[KeyT, KeyT], HashValueT] | None = None,
+        located: tuple[tuple[Key, Key], HashValue] | None = None,
     ) -> None:
         """Async version of :meth:`put`; see it for the semantics of ``located``.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         if located is None:
             located = self.locate(prefix, name, fn, args, kwds)
         keys, hash_value = located
         ext_args = self.scripts.calc_ext_args(fn, args, kwds, options=options)
-        _, put_script = self.scripts.register_scripts(backend)
+        _, put_script = self.scripts.register_scripts(adapter)
         await put_script(
             keys=keys,
             args=build_put_args(maxsize, update_ttl, ttl, hash_value, value, field_ttl, ext_args, options),
@@ -562,13 +562,13 @@ class Policy:
 
     # --- maintenance --------------------------------------------------------
 
-    def vacuum_one_pair(self, backend: SyncBackendT, index_key: KeyNameT, value_key: KeyNameT, batch_size: int) -> int:
+    def vacuum_one_pair(self, adapter: SyncAdapter, index_key: KeyName, value_key: KeyName, batch_size: int) -> int:
         """Vacuum one (index, value) key pair; see :meth:`vacuum_all_pairs` for the semantics.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        script = self.scripts.register_vacuum_script(backend)
+        script = self.scripts.register_vacuum_script(adapter)
         removed = 0
         cursor: int | str | bytes = 0
         while True:
@@ -577,7 +577,7 @@ class Policy:
             if cursor in (0, b"0", "0"):
                 return removed
 
-    def vacuum_all_pairs(self, backend: SyncBackendT, prefix: str, name: str, batch_size: int = 500) -> int:
+    def vacuum_all_pairs(self, adapter: SyncAdapter, prefix: str, name: str, batch_size: int = 500) -> int:
         """Remove index members whose hash fields have expired ("ghost" entries).
 
         Ghost entries appear when a per-field TTL expires a hash field while the
@@ -587,7 +587,7 @@ class Policy:
         to zero.
 
         Args:
-            backend: The synchronous backend resolved from the bound cache's client.
+            adapter: The synchronous adapter resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of members to fetch per scan step.
@@ -596,22 +596,22 @@ class Policy:
             The number of ghost entries removed.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         return sum(
-            self.vacuum_one_pair(backend, index_key, value_key, batch_size)
-            for index_key, value_key in self.iterate_key_pairs(backend, prefix, name)
+            self.vacuum_one_pair(adapter, index_key, value_key, batch_size)
+            for index_key, value_key in self.iterate_key_pairs(adapter, prefix, name)
         )
 
     async def avacuum_one_pair(
-        self, backend: AsyncBackendT, index_key: KeyNameT, value_key: KeyNameT, batch_size: int
+        self, adapter: AsyncAdapter, index_key: KeyName, value_key: KeyName, batch_size: int
     ) -> int:
         """Async version of :meth:`vacuum_one_pair`.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        script = self.scripts.register_vacuum_script(backend)
+        script = self.scripts.register_vacuum_script(adapter)
         removed = 0
         cursor: int | str | bytes = 0
         while True:
@@ -620,11 +620,11 @@ class Policy:
             if cursor in (0, b"0", "0"):
                 return removed
 
-    async def avacuum_all_pairs(self, backend: AsyncBackendT, prefix: str, name: str, batch_size: int = 500) -> int:
+    async def avacuum_all_pairs(self, adapter: AsyncAdapter, prefix: str, name: str, batch_size: int = 500) -> int:
         """Async version of :meth:`vacuum_all_pairs`.
 
         Args:
-            backend: The asynchronous backend resolved from the bound cache's client.
+            adapter: The asynchronous adapter resolved from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of members to fetch per scan step.
@@ -633,9 +633,9 @@ class Policy:
             The number of ghost entries removed.
 
         .. versionchanged:: 1.0
-            Takes ``backend``, ``prefix`` and ``name`` explicitly; the policy is stateless.
+            Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
         removed = 0
-        async for index_key, value_key in self.aiterate_key_pairs(backend, prefix, name):
-            removed += await self.avacuum_one_pair(backend, index_key, value_key, batch_size)
+        async for index_key, value_key in self.aiterate_key_pairs(adapter, prefix, name):
+            removed += await self.avacuum_one_pair(adapter, index_key, value_key, batch_size)
         return removed

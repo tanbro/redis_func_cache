@@ -235,7 +235,7 @@ def test_mru_eviction_direction():
         return _echo(x)
 
     decorated = cache.decorate()(echo)
-    client = cache.get_redis_client()
+    client = cache.get_client()
     index_key, _ = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
     hash_0 = cache.policy.calc_hash(echo, (0,), {})
     hash_1 = cache.policy.calc_hash(echo, (1,), {})
@@ -266,7 +266,7 @@ def test_maxsize_shrink_mass_eviction():
         return _echo(x)
 
     decorated = cache.decorate()(echo)
-    client = cache.get_redis_client()
+    client = cache.get_client()
     index_key, hmap_key = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
 
     # 直接用 pipeline 灌入 total 条，绕过装饰器
@@ -328,7 +328,7 @@ def test_rr_eviction_count_consistency():
         return _echo(x)
 
     decorated = cache.decorate()(echo)
-    client = cache.get_redis_client()
+    client = cache.get_client()
     index_key, hmap_key = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
 
     total = maxsize * 2
@@ -357,7 +357,7 @@ def test_lru_t_eviction_direction():
         return _echo(x)
 
     decorated = cache.decorate()(echo)
-    client = cache.get_redis_client()
+    client = cache.get_client()
     index_key, _ = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
     hash_0 = cache.policy.calc_hash(echo, (0,), {})
     hash_1 = cache.policy.calc_hash(echo, (1,), {})
@@ -382,7 +382,7 @@ def test_fifo_t_eviction_direction():
         return _echo(x)
 
     decorated = cache.decorate()(echo)
-    client = cache.get_redis_client()
+    client = cache.get_client()
     index_key, _ = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
     hash_0 = cache.policy.calc_hash(echo, (0,), {})
     hash_1 = cache.policy.calc_hash(echo, (1,), {})
@@ -408,7 +408,7 @@ def test_lru_multiple_eviction_direction():
         return _echo(x)
 
     decorated = cache.decorate()(echo)
-    client = cache.get_redis_client()
+    client = cache.get_client()
     index_key, _ = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
     hash_0 = cache.policy.calc_hash(echo, (0,), {})
     hash_1 = cache.policy.calc_hash(echo, (1,), {})

@@ -1,15 +1,15 @@
 """Adapters: the single seam between the library core and client libraries.
 
 Every client the user supplies is resolved exactly once, at the cache facade
-boundary, into a :class:`~redis_func_cache.typing.SyncBackendT` /
-:class:`~redis_func_cache.typing.AsyncBackendT` — the object the rest of
+boundary, into a :class:`~redis_func_cache.typing.SyncAdapter` /
+:class:`~redis_func_cache.typing.AsyncAdapter` — the object the rest of
 the library (policies, keying, scripts) talks to. The core never imports a
 client library at runtime; only the adapter modules do, and each one is
 optional: a family participates in resolution only if its client library is
 installed.
 
 Resolution is memoized per client instance (``WeakKeyDictionary``), so
-backends — and the script objects registered through them — stay stable for
+adapters — and the script objects registered through them — stay stable for
 the lifetime of the client, matching the per-client script caching contract.
 
 .. versionadded:: 1.1
@@ -21,16 +21,16 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from weakref import WeakKeyDictionary
 
-__all__ = ("BACKEND_ERRORS", "resolve", "resolve_async", "resolve_sync")
+__all__ = ("CLIENT_ERRORS", "resolve", "resolve_async", "resolve_sync")
 
 if TYPE_CHECKING:  # pragma: no cover
-    from ..typing import AsyncBackendT, SyncBackendT
+    from ..typing import AsyncAdapter, SyncAdapter
 
     FamilyMatcher = Callable[[Any], bool]
-    FamilyFactory = Callable[[Any], SyncBackendT | AsyncBackendT]
+    FamilyFactory = Callable[[Any], SyncAdapter | AsyncAdapter]
 
 
-def _installed_error_types() -> tuple[type[Exception], ...]:
+def _installed_client_error_types() -> tuple[type[Exception], ...]:
     """Collect the error base classes of every installed client family.
 
     ``ignore_redis_errors`` catches exactly these, whatever family the bound
@@ -58,7 +58,7 @@ def _installed_error_types() -> tuple[type[Exception], ...]:
     return tuple(types)
 
 
-BACKEND_ERRORS: tuple[type[Exception], ...] = _installed_error_types()
+CLIENT_ERRORS: tuple[type[Exception], ...] = _installed_client_error_types()
 """Error base classes of the installed client families, for ``except`` clauses."""
 
 
@@ -72,7 +72,7 @@ def _register_family(name: str, matches: FamilyMatcher, factory: FamilyFactory) 
 
 
 try:  # pragma: no cover
-    from .redis import create_backend as _redis_create
+    from .redis import create_adapter as _redis_create
     from .redis import matches as _redis_matches
 except ImportError:  # pragma: no cover - redis extra not installed
     pass
@@ -80,7 +80,7 @@ else:
     _register_family("redis-py", _redis_matches, _redis_create)
 
 try:  # pragma: no cover
-    from .valkey import create_backend as _valkey_create
+    from .valkey import create_adapter as _valkey_create
     from .valkey import matches as _valkey_matches
 except ImportError:  # pragma: no cover - valkey extra not installed
     pass
@@ -88,7 +88,7 @@ else:  # pragma: no cover
     _register_family("valkey-py", _valkey_matches, _valkey_create)
 
 try:  # pragma: no cover
-    from .glide import create_backend as _glide_create
+    from .glide import create_adapter as _glide_create
     from .glide import matches as _glide_matches
 except ImportError:  # pragma: no cover - glide extra not installed
     pass
@@ -108,16 +108,16 @@ def _unsupported_message(client: Any) -> str:
 
 # --- resolution ----------------------------------------------------------------
 
-_BACKENDS: WeakKeyDictionary[Any, SyncBackendT | AsyncBackendT] = WeakKeyDictionary()
-"""Memoizes the backend built for each client instance.
+_ADAPTERS: WeakKeyDictionary[Any, SyncAdapter | AsyncAdapter] = WeakKeyDictionary()
+"""Memoizes the adapter built for each client instance.
 
-Keyed weakly so backends never outlive the client they wrap — the same
+Keyed weakly so adapters never outlive the client they wrap — the same
 lifetime contract the per-client script caches follow.
 """
 
 
-def resolve(client: Any) -> SyncBackendT | AsyncBackendT:
-    """Resolve a user-supplied client into the family-matching backend.
+def resolve(client: Any) -> SyncAdapter | AsyncAdapter:
+    """Resolve a user-supplied client into the family-matching adapter.
 
     Args:
         client: A client instance of a supported family (redis-py, and with
@@ -125,8 +125,8 @@ def resolve(client: Any) -> SyncBackendT | AsyncBackendT:
             async clients are detected from the instance itself.
 
     Returns:
-        The backend implementing the library's IO contract. The same client
-        instance always yields the same backend object.
+        The adapter implementing the library's IO contract. The same client
+        instance always yields the same adapter object.
 
     Raises:
         TypeError: If ``client`` belongs to no supported family (e.g. its
@@ -135,19 +135,19 @@ def resolve(client: Any) -> SyncBackendT | AsyncBackendT:
     """
     if client is None:
         raise TypeError("The cache requires a client instance, got None")
-    backend = _BACKENDS.get(client)
-    if backend is None:
+    adapter = _ADAPTERS.get(client)
+    if adapter is None:
         for _, matches, factory in _FAMILIES:
             if matches(client):
-                backend = factory(client)
-                _BACKENDS[client] = backend
+                adapter = factory(client)
+                _ADAPTERS[client] = adapter
                 break
         else:
             raise TypeError(_unsupported_message(client))
-    return backend
+    return adapter
 
 
-def resolve_sync(client: Any, *, reason: str = "Expected a synchronous redis client") -> SyncBackendT:
+def resolve_sync(client: Any, *, reason: str = "Expected a synchronous redis client") -> SyncAdapter:
     """Resolve a client and require it to be synchronous.
 
     Args:
@@ -157,21 +157,21 @@ def resolve_sync(client: Any, *, reason: str = "Expected a synchronous redis cli
             execution path pass a more specific phrase.
 
     Returns:
-        The synchronous backend for ``client``.
+        The synchronous adapter for ``client``.
 
     Raises:
         TypeError: If the client is asynchronous, unsupported, or cannot be
             weak-referenced or hashed.
     """
-    backend = resolve(client)
-    if backend.is_async:
+    adapter = resolve(client)
+    if adapter.is_async:
         raise TypeError(f"{reason}, got {type(client).__name__}")
-    return backend
+    return adapter
 
 
-def resolve_async(client: Any, *, reason: str = "Expected an asynchronous redis client") -> AsyncBackendT:
+def resolve_async(client: Any, *, reason: str = "Expected an asynchronous redis client") -> AsyncAdapter:
     """Async counterpart of :func:`resolve_sync`; see it for the semantics."""
-    backend = resolve(client)
-    if not backend.is_async:
+    adapter = resolve(client)
+    if not adapter.is_async:
         raise TypeError(f"{reason}, got {type(client).__name__}")
-    return backend
+    return adapter

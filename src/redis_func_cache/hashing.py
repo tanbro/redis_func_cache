@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .fingerprint import hash_fingerprint
-from .typing import HashObjectProto, HashValueT
+from .typing import HashObjectProto, HashValue
 from .utils import b64digest
 
 __all__ = (
@@ -92,7 +92,7 @@ class HashConfig:
     """
     serializer: Callable[[Any], bytes]
     """function to serialize function positional and keyword arguments."""
-    decoder: Callable[[HashObjectProto], HashValueT] | None = None
+    decoder: Callable[[HashObjectProto], HashValue] | None = None
     """function to decode hash digest to member of a sorted/unsorted set and also field name of a hash map in redis.
 
     Default is :data:`None`, means no decoding and to use the raw digest bytes directly.
@@ -124,7 +124,7 @@ class Hasher(ABC):
         fn: Callable | None = None,
         args: tuple[Any, ...] | None = None,
         kwds: dict[str, Any] | None = None,
-    ) -> HashValueT:
+    ) -> HashValue:
         """Calculate the hash value of the function and its arguments.
 
         Args:

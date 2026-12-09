@@ -5,8 +5,8 @@ always-available ``json`` and ``pickle`` serializers, plus any of ``dill``,
 ``bson``, ``msgpack``, ``cbor2``, ``yaml`` and ``cloudpickle`` whose packages
 are installed (the corresponding optional extras).
 
-Encoders produce :class:`bytes`; decoders accept whatever the backend returns
-(:class:`~redis_func_cache.typing.EncodedT` — ``bytes``, or ``str`` under
+Encoders produce :class:`bytes`; decoders accept whatever the adapter returns
+(:class:`~redis_func_cache.typing.Encoded` — ``bytes``, or ``str`` under
 ``decode_responses=True``; ``memoryview`` is handled defensively).
 """
 
@@ -17,7 +17,7 @@ import pickle
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from .typing import EncodedT, SerializerName, is_module
+from .typing import Encoded, SerializerName, is_module
 
 __all__ = (
     "SERIALIZERS",
@@ -30,7 +30,7 @@ __all__ = (
 
 SerializerT = Callable[[Any], bytes]
 """Encode a value to bytes for storage in Redis."""
-DeserializerT = Callable[[EncodedT], Any]
+DeserializerT = Callable[[Encoded], Any]
 """Decode stored bytes (or str / memoryview, defensively) back to a value."""
 SerializerPairT = tuple[SerializerT, DeserializerT]
 SerializerSetterValueT = SerializerName | SerializerPairT
@@ -68,7 +68,7 @@ else:  # pragma: no cover
         from yaml import SafeLoader as YamlLoader  # type: ignore[assignment, import-not-found]
 
 
-def _to_bytes(x: EncodedT) -> bytes:
+def _to_bytes(x: Encoded) -> bytes:
     """Coerce a decoded payload to ``bytes``.
 
     ``str`` payloads arrive under ``decode_responses=True``; the binary
@@ -92,7 +92,7 @@ if is_module(dill):  # pragma: no cover
     def dill_encode(x: Any) -> bytes:
         return _dill.dumps(x)
 
-    def dill_decode(x: EncodedT) -> Any:
+    def dill_decode(x: Encoded) -> Any:
         return _dill.loads(x)
 
     _serializers["dill"] = (dill_encode, dill_decode)
@@ -103,7 +103,7 @@ if is_module(bson):  # pragma: no cover
     def bson_encode(x: Any) -> bytes:
         return _bson.encode({"": x})
 
-    def bson_decode(x: EncodedT) -> Any:
+    def bson_decode(x: Encoded) -> Any:
         return _bson.decode(_to_bytes(x))[""]
 
     _serializers["bson"] = (bson_encode, bson_decode)
@@ -115,7 +115,7 @@ if is_module(msgpack):  # pragma: no cover
         # use_bin_type=True: bytes -> msgpack bin, str -> msgpack str (msgpack spec 2.0)
         return _msgpack.packb(x, use_bin_type=True)
 
-    def msgpack_decode(x: EncodedT) -> Any:
+    def msgpack_decode(x: Encoded) -> Any:
         # raw=False: msgpack str -> python str, msgpack bin -> python bytes
         return _msgpack.unpackb(x, raw=False)
 
@@ -127,7 +127,7 @@ if is_module(cbor2):  # pragma: no cover
     def cbor2_encode(x: Any) -> bytes:
         return _cbor2.dumps(x)
 
-    def cbor2_decode(x: EncodedT) -> Any:
+    def cbor2_decode(x: Encoded) -> Any:
         return _cbor2.loads(_to_bytes(x))
 
     _serializers["cbor"] = (cbor2_encode, cbor2_decode)
@@ -138,7 +138,7 @@ if is_module(yaml):  # pragma: no cover
     def yaml_encode(x: Any) -> bytes:
         return _yaml.dump(x, Dumper=YamlDumper).encode()  # pyright: ignore[reportPossiblyUnboundVariable]
 
-    def yaml_decode(x: EncodedT) -> Any:
+    def yaml_decode(x: Encoded) -> Any:
         return _yaml.load(bytes(x) if isinstance(x, memoryview) else x, Loader=YamlLoader)  # pyright: ignore[reportPossiblyUnboundVariable]
 
     _serializers["yaml"] = (yaml_encode, yaml_decode)

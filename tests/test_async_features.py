@@ -142,7 +142,7 @@ async def test_async_miss_does_not_slide_ttl():
         return x
 
     decorated = cache.decorate()(echo)
-    client = cache.get_redis_client()
+    client = cache.get_client()
     index_key, hmap_key = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
 
     assert await decorated("a") == "a"  # put：两侧 TTL 设为 60

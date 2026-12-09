@@ -23,7 +23,7 @@ def _make_cache(policy, **kwargs):
     def echo(x):
         return x
 
-    return cache, cache.decorate()(echo), echo, cache.get_redis_client()
+    return cache, cache.decorate()(echo), echo, cache.get_client()
 
 
 @pytest.mark.parametrize("policy", [lru_policy, rr_policy], ids=["lru", "rr"])

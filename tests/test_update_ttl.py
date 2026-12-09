@@ -135,7 +135,7 @@ def test_miss_does_not_slide_ttl():
             return x
 
         decorated = ttl_cache.decorate()(echo)
-        client = ttl_cache.get_redis_client()
+        client = ttl_cache.get_client()
         index_key, hmap_key = ttl_cache.policy.calc_key_pair(ttl_cache.prefix, ttl_cache.name, echo)
 
         assert decorated("a") == "a"  # put：两侧 TTL 设为 60
@@ -175,7 +175,7 @@ def test_miss_cleans_index_ghost(policy):
         return x
 
     decorated = cache.decorate()(echo)
-    client = cache.get_redis_client()
+    client = cache.get_client()
     index_key, hmap_key = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
     hash_a = cache.policy.calc_hash(echo, ("a",), {})
 
@@ -200,7 +200,7 @@ def test_miss_cleans_orphan_hash_field(policy):
         return x
 
     decorated = cache.decorate()(echo)
-    client = cache.get_redis_client()
+    client = cache.get_client()
     index_key, hmap_key = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
     hash_a = cache.policy.calc_hash(echo, ("a",), {})
 
