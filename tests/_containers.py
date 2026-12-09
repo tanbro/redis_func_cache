@@ -119,12 +119,16 @@ def _start_standalone(backend: str) -> str:
             continue
         _CONTAINERS.append(container)
         host = container.get_container_host_ip()
-        _wait_port(host, port)
-        # PING inside the container (its own 6379), not just a listening socket:
-        # the server may bind the mapped port before it answers commands.
-        result = container.exec([cli, "-p", "6379", "ping"])
-        assert result.exit_code == 0, f"standalone server not answering PING: {result.output!r}"
-        return f"redis://{host}:{port}"
+        # Poll readiness with PINGs inside the container (its own 6379), not
+        # just a listening socket: the docker port forwarder binds the mapped
+        # host port before the server is up (observed on CI runners), so
+        # _wait_port alone can pass while the server still refuses commands.
+        for _ in range(30):
+            result = container.exec([cli, "-p", "6379", "ping"])
+            if result.exit_code == 0:
+                return f"redis://{host}:{port}"
+            time.sleep(0.5)
+        last_error = RuntimeError(f"standalone server not answering PING after 15s: {result.output!r}")
     raise RuntimeError("could not start the standalone server after 5 attempts") from last_error
 
 
