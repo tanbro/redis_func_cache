@@ -100,6 +100,7 @@ test = [
   "pytest-mock",
   "pytest-cov",
   "pytest-asyncio",
+  "pytest-timeout",
   "python-dotenv",
   "testcontainers[redis]>=4",
 ]
