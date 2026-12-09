@@ -29,7 +29,12 @@ else:  # pragma: no cover
         Comment.Special,
     )
 
-from .typing import HashObjectProto, is_module
+from typing import TYPE_CHECKING
+
+from .typing import is_module
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .typing import HashObjectProto
 
 __all__ = ("b64digest", "get_callable_bytecode", "read_lua_file")
 

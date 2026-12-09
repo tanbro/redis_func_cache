@@ -14,9 +14,12 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
-from .typing import HashObjectProto
 from .utils import calculate_callable_fullname, get_callable_bytecode
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .typing import HashObjectProto
 
 __all__ = ("MAX_FINGERPRINT_HASH_ENTRIES", "hash_fingerprint")
 
@@ -24,8 +27,7 @@ __all__ = ("MAX_FINGERPRINT_HASH_ENTRIES", "hash_fingerprint")
 MAX_FINGERPRINT_HASH_ENTRIES = 1024
 """Upper bound of the fingerprint cache; a safety valve, not a tuned limit.
 
-Entries normally track one decorated function each (dozens to hundreds in real
-projects), so the bound is only reached by pathological dynamic-callable usage.
+Entries normally track one decorated function each (dozens to hundreds in real projects), so the bound is only reached by pathological dynamic-callable usage.
 """
 
 

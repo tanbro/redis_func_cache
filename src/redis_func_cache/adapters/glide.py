@@ -1,13 +1,16 @@
 """valkey-glide adapters.
 
 GLIDE ships two official bindings with disjoint import modules, installable
-side by side (both built on one Rust core):
+side by side (both built on one Rust core) and exposed as **separate extras**:
 
-- ``glide``      (package ``valkey-glide``)     — the async client,
+- ``glide``      (package ``valkey-glide``)      — the async client,
 - ``glide_sync`` (package ``valkey-glide-sync``) — the sync client.
 
 The adapter uses **both**: the sync adapter wraps ``glide_sync`` clients and
 the async adapter wraps ``glide`` clients — no asyncio bridging involved.
+Neither binding is imported at module import time: each is imported only on
+paths that handle clients of its own nature, so installing just one extra
+keeps the other half of the family fully usable.
 
 Unlike the redis-py / valkey-py passthroughs, GLIDE's shapes differ from the
 contract in three places, reconciled here:
@@ -28,26 +31,23 @@ via :func:`redis_func_cache.adapters._installed_client_error_types`.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal, cast
-
-import glide  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
-import glide_sync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias, cast
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import AsyncIterator, Iterator
 
-    from ..typing import (
-        AsyncAdapter,
-        Encodable,
-        KeyName,
-        ScriptText,
-        SyncAdapter,
-    )
+    from ..typing import AsyncAdapter, KeyName, ScriptText, SyncAdapter
+
 
 __all__ = ("AsyncGlideAdapter", "AsyncGlideScript", "GlideAdapter", "GlideScript")
 
+GlideEncodable: TypeAlias = str | bytes | bytearray | memoryview
+"""An argument value GLIDE's ``invoke_script`` accepts — narrower than redis-py:
+no ``int`` / ``float`` (they travel as ``repr``-encoded bytes, see below).
+"""
 
-def _encode_script_args(args: Any) -> list[Encodable]:
+
+def _encode_script_args(args: Any) -> list[GlideEncodable]:
     """Encode script ARGV entries the way redis-py's encoder does.
 
     GLIDE's script invocation accepts only ``str`` / bytes-like arguments,
@@ -55,7 +55,7 @@ def _encode_script_args(args: Any) -> list[Encodable]:
     flag, the vacuum cursor); redis-py encodes those with ``repr``. Bools and
     other types are rejected, mirroring ``redis.connection.Encoder.encode``.
     """
-    encoded: list[Encodable] = []
+    encoded: list[GlideEncodable] = []
     for arg in args:
         if isinstance(arg, (str, bytes, bytearray, memoryview)):
             encoded.append(arg)
@@ -72,6 +72,8 @@ class GlideScript:
     __slots__ = ("_client", "_script")
 
     def __init__(self, client: Any, code: ScriptText) -> None:
+        import glide_sync
+
         self._client = client
         self._script = glide_sync.Script(code)
 
@@ -85,6 +87,8 @@ class AsyncGlideScript:
     __slots__ = ("_client", "_script")
 
     def __init__(self, client: Any, code: ScriptText) -> None:
+        import glide
+
         self._client = client
         self._script = glide.Script(code)
 
@@ -107,6 +111,8 @@ class GlideAdapter:
 
     def scan_iter(self, *, match: str) -> Iterator[KeyName]:
         """Iterate key names via GLIDE's ``scan`` (raw ``[cursor, keys]`` replies)."""
+        import glide_sync
+
         if isinstance(self._client, glide_sync.GlideClusterClient) or getattr(self._client, "is_cluster", False):
             cursor = glide_sync.ClusterScanCursor()
             while not cursor.is_finished():
@@ -165,6 +171,8 @@ class AsyncGlideAdapter:
 
     async def scan_iter(self, *, match: str) -> AsyncIterator[KeyName]:
         """Async-generator counterpart of :meth:`GlideAdapter.scan_iter`."""
+        import glide
+
         if isinstance(self._client, glide.GlideClusterClient) or getattr(self._client, "is_cluster", False):
             cursor = glide.ClusterScanCursor()
             while not cursor.is_finished():
@@ -198,6 +206,22 @@ class AsyncGlideAdapter:
         return await self._client.zcard(key)
 
 
+def _glide_client_types() -> tuple[type, ...]:
+    """Classes of whichever GLIDE bindings are installed, for identity checks.
+
+    Each binding is a separate extra, so either tuple may be empty; ``glide``
+    contributes the async client classes, ``glide_sync`` the sync ones.
+    """
+    types: list[type] = []
+    for module_name in ("glide", "glide_sync"):
+        try:
+            module = __import__(module_name)
+        except ImportError:  # pragma: no cover - matching extra not installed
+            continue
+        types.extend(getattr(module, name) for name in ("GlideClient", "GlideClusterClient"))
+    return tuple(types)
+
+
 def matches(client: Any) -> bool:
     """Return ``True`` if the client belongs to the valkey-glide family.
 
@@ -205,23 +229,26 @@ def matches(client: Any) -> bool:
     (``invoke_script`` is glide-only) so wrapper views around glide clients —
     e.g. the test harness's redis-py-shaped compat view — resolve as glide.
     """
-    return isinstance(
-        client,
-        (
-            glide.GlideClient,
-            glide.GlideClusterClient,
-            glide_sync.GlideClient,
-            glide_sync.GlideClusterClient,
-        ),
-    ) or hasattr(type(client), "invoke_script")
+    return isinstance(client, _glide_client_types()) or hasattr(type(client), "invoke_script")
 
 
 def create_adapter(client: Any) -> SyncAdapter | AsyncAdapter:
     """Build the nature-matching adapter for a valkey-glide client."""
-    if isinstance(client, (glide.GlideClient, glide.GlideClusterClient)):
-        return AsyncGlideAdapter(client)
-    if isinstance(client, (glide_sync.GlideClient, glide_sync.GlideClusterClient)):
-        return GlideAdapter(client)
+    try:
+        from glide import GlideClient, GlideClusterClient
+    except ImportError:  # pragma: no cover - glide extra not installed
+        pass
+    else:
+        if isinstance(client, (GlideClient, GlideClusterClient)):
+            return AsyncGlideAdapter(client)
+    try:
+        from glide_sync import GlideClient, GlideClusterClient
+    except ImportError:  # pragma: no cover - glide-sync extra not installed
+        pass
+    else:
+        if isinstance(client, (GlideClient, GlideClusterClient)):
+            return GlideAdapter(client)
+    # Capability fallback (see ``matches``): the client's nature decides.
     if getattr(client, "is_async", False):
         return AsyncGlideAdapter(client)
     return GlideAdapter(client)

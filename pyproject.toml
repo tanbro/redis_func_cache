@@ -45,16 +45,18 @@ issues = "https://github.com/tanbro/redis_func_cache/issues"
 source = "https://github.com/tanbro/redis_func_cache.git"
 
 [project.optional-dependencies]
-# Client-library extras: exactly one is needed at runtime. The resolved client
+# Client-library extras: exactly one is needed at runtime; the resolved client
 # is wrapped into a backend adapter (see redis_func_cache.adapters).
-# valkey-glide publishes wheels only for macOS/manylinux, Python <= 3.14, hence
-# the markers (on other platforms the extra installs nothing and glide clients
-# fail resolution with an explicit TypeError).
+# valkey-glide and valkey-glide-sync are separate extras on purpose (the GLIDE
+# bindings ship disjoint import modules), so async-only and sync-only users
+# pick one. No environment markers: on platforms/Pythons without wheels the
+# install fails loudly, which is the intended signal.
 all = [
+  "redis>=5.2,<9",
   "redis[hiredis]",
-  "valkey",
-  "valkey-glide>=2.0; python_version<'3.15' and sys_platform != 'win32'",
-  "valkey-glide-sync>=2.0; python_version<'3.15' and sys_platform != 'win32'",
+  "valkey>=6.1,<7.0",
+  "valkey-glide>=2.0,<3.0",
+  "valkey-glide-sync>=2.0,<3.0",
   "Pygments>=2.9",
   "dill>=0.3.6",
   "pymongo>=3.9",
@@ -63,19 +65,17 @@ all = [
   "cbor2>=5.0",
   "cloudpickle>=3.0",
 ]
+redis = ["redis>=5.2,<9"]
+hiredis = ["redis[hiredis]"]
+valkey = ["valkey>=6.1,<7.0"]
+glide = ["valkey-glide>=2.0,<3.0"]
+glide-sync = ["valkey-glide-sync>=2.0,<3.0"]
 bson = ["pymongo>=3.9"]
 cbor = ["cbor2>=5.0"]
 cloudpickle = ["cloudpickle>=3.0"]
 dill = ["dill>=0.3.6"]
-glide = [
-  "valkey-glide>=2.0; python_version<'3.15' and sys_platform != 'win32'",
-  "valkey-glide-sync>=2.0; python_version<'3.15' and sys_platform != 'win32'",
-]
-hiredis = ["redis[hiredis]"]
 msgpack = ["msgpack>=1.2.1"]
 pygments = ["Pygments>=2.9"]
-redis = ["redis>=5.2,<9"]
-valkey = ["valkey>=6.1"]
 yaml = ["PyYAML>=6.0"]
 
 [dependency-groups]
@@ -122,11 +122,3 @@ exclude = [
   "src/redis_func_cache/lua/.luarc.json",
   "src/redis_func_cache/lua/meta",
 ]
-
-[tool.ty.rules]
-# The glide import suppressions (`# ty: ignore[import-not-found]`) are needed
-# only in environments without the glide extra; when glide IS installed ty
-# would flag them as unused. Rather than churning the comments per
-# environment, don't fail the build on unused suppressions (Issue 20:
-# declared by-design permissive).
-unused-ignore-comment = "ignore"

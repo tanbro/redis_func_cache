@@ -23,19 +23,11 @@ from .serializers import (
     SerializerT,
     _serializers,
 )
-from .typing import (
-    AsyncClient,
-    CallableT,
-    ClientT,
-    Encodable,
-    Encoded,
-    HashValue,
-    SyncClient,
-)
+from .typing import CallableT, ClientT, Encodable, Encoded, HashValue
 
 if TYPE_CHECKING:  # pragma: no cover
     from .handler import HandlerProtocol
-    from .typing import Key
+    from .typing import AsyncClient, Key, SyncClient
 
 
 __all__ = ("RedisFuncCache",)
@@ -43,12 +35,9 @@ __all__ = ("RedisFuncCache",)
 _FORBIDDEN_KEY_CHARS = frozenset("*?[]\\{}")
 """Characters rejected in ``name`` / ``prefix`` key fragments.
 
-``*``, ``?``, ``[`` and ``\\`` are glob metacharacters: the maintenance
-operations enumerate keys via ``SCAN`` patterns built from these fragments,
-and an unescaped metacharacter would widen the pattern to keys the cache does
-not own. ``{`` and ``}`` would corrupt the cluster hash tag the cluster keying
-variants wrap around the fragment (Redis reads the tag between the first
-``{`` and the first ``}``).
+``*``, ``?``, ``[`` and ``\\`` are glob metacharacters: the maintenance operations enumerate keys via ``SCAN`` patterns built from these fragments,
+and an unescaped metacharacter would widen the pattern to keys the cache does not own.
+``{`` and ``}`` would corrupt the cluster hash tag the cluster keying variants wrap around the fragment (Redis reads the tag between the first``{`` and the first ``}``).
 """
 
 
@@ -447,14 +436,10 @@ class RedisFuncCache(Generic[ClientT]):
             The redis client instance used in the cache.
 
                 - If a redis client instance was passed to the cache constructor, it will be returned.
-                - If a `factory` callable was provided to the constructor, the factory will be invoked
-                    and its result returned.
+                - If a `factory` callable was provided to the constructor, the factory will be invoked and its result returned.
 
-                Caution:
-                        When using the factory pattern (providing a ``factory`` callable), the factory
-                        function will be invoked **every time** when this method is called.
-
-                        Thus the cache class will call the factory every time it needs a client internally.
+        Caution:
+            When using the factory pattern (providing a ``factory`` callable), the factory function will be **invoked every time** when this method is called.
 
         .. versionadded:: 0.5
         """

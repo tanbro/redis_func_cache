@@ -8,7 +8,7 @@ capability, and their classes are named only for type checkers. Another client
 family is therefore supported by writing an adapter module and extending the
 unions here, without touching the core.
 
-.. versionchanged:: 1.1
+.. versionchanged:: 1.0
     The ``redis.*`` type unions and the isinstance-based guards are replaced:
     clients are detected by capability, and the type aliases name the concrete
     classes of every supported family (for type checkers only). Aliases are
@@ -25,94 +25,82 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias, TypeGuard, TypeVar
 
 if TYPE_CHECKING:  # pragma: no cover
-    # The raw clients a user may hand to the cache facade. They are named only
-    # for type checkers: each family is an optional extra, so a family that is
-    # not installed simply drops out of the unions below.
-    # The clients a user may hand to the cache facade, the adapters the library
-    # wraps them into, and the registered script callables. They are named only
-    # for type checkers: each family is an optional extra, so a family that is
-    # not installed simply drops out of the unions below.
+    # The raw clients a user may hand to the cache facade, the adapters the
+    # library wraps them into, and the registered script callables. They are
+    # named only for type checkers: each family is an optional extra, so a
+    # family that is not installed simply drops out of the unions below.
+    # The two GLIDE bindings are separate extras with disjoint import modules,
+    # so they get separate try blocks: installing only one must not drop the
+    # other binding's names from the unions.
     try:
         from redis import Redis as RedisSync
         from redis.cluster import RedisCluster as RedisClusterSync
-        from redis.commands.core import AsyncScript as RedisAsyncScript  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
-        from redis.commands.core import Script as RedisScript  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+        from redis.commands.core import AsyncScript as RedisAsyncScript
+        from redis.commands.core import Script as RedisScript
 
-        from .adapters.redis import AsyncRedisAdapter, RedisAdapter  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+        from .adapters.redis import AsyncRedisAdapter, RedisAdapter
     except ImportError:  # pragma: no cover - redis extra not installed
         pass
     try:
-        from redis.asyncio.client import Redis as RedisAsync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
-        from redis.asyncio.cluster import RedisCluster as RedisClusterAsync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+        from redis.asyncio.client import Redis as RedisAsync
+        from redis.asyncio.cluster import RedisCluster as RedisClusterAsync
     except ImportError:  # pragma: no cover - redis extra not installed
         pass
     try:
-        from valkey import Valkey as ValkeySync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
-        from valkey.cluster import ValkeyCluster as ValkeyClusterSync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
-        from valkey.commands.core import AsyncScript as ValkeyAsyncScript  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
-        from valkey.commands.core import Script as ValkeyScript  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+        from valkey import Valkey as ValkeySync
+        from valkey.cluster import ValkeyCluster as ValkeyClusterSync
+        from valkey.commands.core import AsyncScript as ValkeyAsyncScript
+        from valkey.commands.core import Script as ValkeyScript
 
-        from .adapters.valkey import AsyncValkeyAdapter, ValkeyAdapter  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+        from .adapters.valkey import AsyncValkeyAdapter, ValkeyAdapter
     except ImportError:  # pragma: no cover - valkey extra not installed
         pass
     try:
-        from valkey.asyncio import Valkey as ValkeyAsync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
-        from valkey.asyncio.cluster import ValkeyCluster as ValkeyClusterAsync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+        from valkey.asyncio import Valkey as ValkeyAsync
+        from valkey.asyncio.cluster import ValkeyCluster as ValkeyClusterAsync
     except ImportError:  # pragma: no cover - valkey extra not installed
         pass
     try:
-        from glide import GlideClient as GlideAsync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
-        from glide import GlideClusterClient as GlideClusterAsync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
-        from glide_sync import GlideClient as GlideSync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
-        from glide_sync import GlideClusterClient as GlideClusterSync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+        from glide import GlideClient as GlideAsync
+        from glide import GlideClusterClient as GlideClusterAsync
 
-        from .adapters.glide import AsyncGlideAdapter, AsyncGlideScript, GlideAdapter, GlideScript  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+        from .adapters.glide import AsyncGlideAdapter, AsyncGlideScript
     except ImportError:  # pragma: no cover - glide extra not installed
         pass
+    try:
+        from glide_sync import GlideClient as GlideSync
+        from glide_sync import GlideClusterClient as GlideClusterSync
 
-__all__ = (
-    "Adapter",
-    "AsyncAdapter",
-    "AsyncCacheScript",
-    "AsyncClient",
-    "CallableT",
-    "Client",
-    "ClientT",
-    "Encodable",
-    "Encoded",
-    "HashObjectProto",
-    "HashValue",
-    "Key",
-    "KeyName",
-    "ScriptText",
-    "SerializerName",
-    "SyncAdapter",
-    "SyncCacheScript",
-    "SyncClient",
-    "is_async_client",
-    "is_module",
-    "is_sync_client",
-)
+        from .adapters.glide import GlideAdapter, GlideScript
+    except ImportError:  # pragma: no cover - glide-sync extra not installed
+        pass
+
 
 CallableT = TypeVar("CallableT", bound=Callable)
 """Type variable for callables, bound to :class:`collections.abc.Callable`."""
 
-# --- value aliases (client-library-free) -------------------------------------
-#
-# Aliases are plain nouns, without the ``T`` suffix redis-py uses for its own
-# aliases. ``redis.typing.X`` in the docstrings names the redis-py alias each
-# one mirrors.
+ClientT = TypeVar("ClientT", bound="Client")
+"""Type variable of :class:`.RedisFuncCache` for the client it is bound to.
+
+Defined at runtime (``Generic[ClientT]`` needs the object), with the bound as a
+forward reference: :data:`Client` names concrete client classes only for type
+checkers (see the ``TYPE_CHECKING`` block below), so the bound is never
+resolved at runtime. Static checkers resolve it in this module's namespace.
+
+Bounded by :data:`Client`, so whatever is passed as ``client`` or returned by
+``factory`` must be a supported client. While
+:meth:`.RedisFuncCache.get_client` still hands back the user's own client
+class, not the whole union.
+"""
 
 
 Encodable = bytes | memoryview | str | int | float
-"""A value the library passes to the adapter: the JSON-encoded options, the
-serialized result, ARGV entries. Mirrors ``redis.typing.EncodableT`` — what the
-client libraries' script callables accept."""
+"""A value the library passes to the adapter: the JSON-encoded options, the serialized result, ARGV entries.
+Mirrors ``redis.typing.EncodableT`` — what the client libraries' script callables accept."""
 
 Encoded = bytes | bytearray | str | memoryview
 """A value the adapter returns: the serialized result read from the hash map.
-Mirrors ``redis.typing.EncodedT`` plus ``str`` (clients with
-``decode_responses=True`` return strings)."""
+Mirrors ``redis.typing.EncodedT`` plus ``str`` (clients with ``decode_responses=True`` return strings)."""
 
 ScriptText = bytes | str | memoryview
 """The Lua source text handed to ``register_script``. Mirrors ``redis.typing.ScriptTextT``."""
@@ -125,9 +113,9 @@ SerializerName = Literal["json", "pickle", "dill", "bson", "msgpack", "yaml", "c
 KeyName = str | bytes
 """A Redis key name the library produces or enumerates.
 
-Deliberately narrower than ``redis.typing.KeyT``: key names built from the
-namespace are always ``str``; pattern scans return ``bytes`` or ``str``
-(following the client's ``decode_responses``), never ``memoryview``.
+Deliberately narrower than ``redis.typing.KeyT``:
+- key names built from the namespace are always ``str``;
+- pattern scans return ``bytes`` or ``str`` (following the client's ``decode_responses``), never ``memoryview``.
 """
 
 HashValue = bytes | str
@@ -138,109 +126,87 @@ Deliberately narrower than ``redis.typing.KeyT``: the library never produces
 with client APIs typed via constrained type variables.
 """
 
+if TYPE_CHECKING:  # pragma: no cover
 
-class HashObjectProto(Protocol):
-    """Hash-object operations used by fingerprinting and hashers."""
+    class HashObjectProto(Protocol):
+        """Hash-object operations used by fingerprinting and hashers."""
 
-    @property
-    def name(self) -> str: ...
+        @property
+        def name(self) -> str: ...
 
-    @property
-    def digest_size(self) -> int: ...
+        @property
+        def digest_size(self) -> int: ...
 
-    @property
-    def block_size(self) -> int: ...
+        @property
+        def block_size(self) -> int: ...
 
-    def update(self, data: bytes | bytearray | memoryview, /) -> None: ...
+        def update(self, data: bytes | bytearray | memoryview, /) -> None: ...
 
-    def digest(self) -> bytes: ...
+        def digest(self) -> bytes: ...
 
-    def hexdigest(self) -> str: ...
+        def hexdigest(self) -> str: ...
 
-    def copy(self) -> HashObjectProto: ...
+        def copy(self) -> HashObjectProto: ...
 
+    SyncClient: TypeAlias = RedisSync | RedisClusterSync | ValkeySync | ValkeyClusterSync | GlideSync | GlideClusterSync
+    """A synchronous client of any supported family: standalone or cluster, redis-py, valkey-py, valkey-glide."""
 
-# --- clients, adapters, script callables --------------------------------------
-#
-# All three unions are deliberately concrete — they name the classes of the
-# supported families instead of describing them with structural protocols. The
-# client libraries' own declarations disagree with each other (parameter names,
-# sync commands declared as async generators, ``Awaitable[X] | X`` returns), so
-# no protocol covering several families is both correct and accepted by a type
-# checker — while their concrete classes split sync from async exactly. The
-# sets are closed: a client reaches the core only through
-# :func:`redis_func_cache.adapters.resolve`, an adapter only through that, and
-# a script only through an adapter's ``register_script``.
-#
-# Which family an object belongs to is decided by the adapter registry at
-# runtime; a new family extends these unions together with its adapter module.
-# The unions are quoted forward references because the classes live in
-# ``TYPE_CHECKING``: the module still imports no client library at runtime.
-#
-# "Adapter" is the object wrapping one client into the library's IO surface.
-# It is not the server: user-facing text says "backend" for the Redis/Valkey
-# server side, which is why the adapter types avoid that word.
+    AsyncClient: TypeAlias = (
+        RedisAsync | RedisClusterAsync | ValkeyAsync | ValkeyClusterAsync | GlideAsync | GlideClusterAsync
+    )
+    """An asynchronous client of any supported family.
 
+    Async counterpart of :data:`SyncClient`.
+    """
 
-SyncClient: TypeAlias = "RedisSync | RedisClusterSync | ValkeySync | ValkeyClusterSync | GlideSync | GlideClusterSync"
-"""A synchronous client of any supported family: standalone or cluster, redis-py,
-valkey-py, valkey-glide."""
+    Client: TypeAlias = (
+        RedisSync
+        | RedisClusterSync
+        | ValkeySync
+        | ValkeyClusterSync
+        | GlideSync
+        | GlideClusterSync
+        | RedisAsync
+        | RedisClusterAsync
+        | ValkeyAsync
+        | ValkeyClusterAsync
+        | GlideAsync
+        | GlideClusterAsync
+    )
+    """A client of any supported family, of either nature:
+    what the cache facade (:class:`.RedisFuncCache`) takes, as an instance or from its ``factory``."""
 
-AsyncClient: TypeAlias = (
-    "RedisAsync | RedisClusterAsync | ValkeyAsync | ValkeyClusterAsync | GlideAsync | GlideClusterAsync"
-)
-"""An asynchronous client of any supported family.
+    SyncAdapter: TypeAlias = RedisAdapter | ValkeyAdapter | GlideAdapter
+    """A synchronous adapter of any supported family.
 
-Async counterpart of :data:`SyncClient`.
-"""
+    The complete IO surface the core uses: ``register_script``, ``scan_iter``, ``delete``, ``unlink``, ``scard``, ``zcard``. Everything else is server-side Lua.
+    """
 
-Client: TypeAlias = "SyncClient | AsyncClient"
-"""A client of any supported family, of either nature: what the cache facade
-(:class:`.RedisFuncCache`) takes, as an instance or from its ``factory``."""
+    AsyncAdapter: TypeAlias = AsyncRedisAdapter | AsyncValkeyAdapter | AsyncGlideAdapter
+    """An asynchronous adapter of any supported family.
 
-ClientT = TypeVar("ClientT", bound=Client)
-"""Type variable of :class:`.RedisFuncCache` for the client it is bound to.
+    Async counterpart of :data:`SyncAdapter`.
+    """
 
-Bounded by :data:`Client`, so whatever is passed as ``client`` or returned
-by ``factory`` must be a supported client — while :meth:`.RedisFuncCache.get_client`
-still hands back the user's own client class, not the whole union.
-"""
+    Adapter: TypeAlias = (
+        RedisAdapter | ValkeyAdapter | GlideAdapter | AsyncRedisAdapter | AsyncValkeyAdapter | AsyncGlideAdapter
+    )
+    """An adapter of either nature: what :func:`redis_func_cache.adapters.resolve`
+    returns."""
 
-SyncAdapter: TypeAlias = "RedisAdapter | ValkeyAdapter | GlideAdapter"
-"""A synchronous adapter of any supported family.
+    SyncCacheScript: TypeAlias = RedisScript | ValkeyScript | GlideScript
+    """A registered Lua script to call without awaiting.
 
-The complete IO surface the core uses: ``register_script``, ``scan_iter``,
-``delete``, ``unlink``, ``scard``, ``zcard``. Everything else is server-side
-Lua.
-"""
+    What a :data:`SyncAdapter` returns from ``register_script``: invoked with keyword-only ``keys`` / ``args``.
+    The result shape is script-specific — the get/put scripts yield the encoded value (or ``None``), the vacuum script yields a ``(cursor, removed)`` pair — so callers narrow via :func:`typing.cast`.
+    """
 
-AsyncAdapter: TypeAlias = "AsyncRedisAdapter | AsyncValkeyAdapter | AsyncGlideAdapter"
-"""An asynchronous adapter of any supported family.
+    AsyncCacheScript: TypeAlias = RedisAsyncScript | ValkeyAsyncScript | AsyncGlideScript
+    """A registered Lua script returning an awaitable.
 
-Async counterpart of :data:`SyncAdapter`.
-"""
+    Async counterpart of :data:`SyncCacheScript`.
+    """
 
-Adapter: TypeAlias = "SyncAdapter | AsyncAdapter"
-"""An adapter of either nature: what :func:`redis_func_cache.adapters.resolve`
-returns."""
-
-SyncCacheScript: TypeAlias = "RedisScript | ValkeyScript | GlideScript"
-"""A registered Lua script to call without awaiting.
-
-What a :data:`SyncAdapter` returns from ``register_script``: invoked with
-keyword-only ``keys`` / ``args``. The result shape is script-specific — the
-get/put scripts yield the encoded value (or ``None``), the vacuum script yields
-a ``(cursor, removed)`` pair — so callers narrow via :func:`typing.cast`.
-"""
-
-AsyncCacheScript: TypeAlias = "RedisAsyncScript | ValkeyAsyncScript | AsyncGlideScript"
-"""A registered Lua script returning an awaitable.
-
-Async counterpart of :data:`SyncCacheScript`.
-"""
-
-
-# --- capability detection ----------------------------------------------------
 
 _ASYNC_COMMAND_CANDIDATES = ("execute_command", "unlink", "delete", "get")
 """Method names probed, in order, for the coroutine-function check.

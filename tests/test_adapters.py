@@ -129,8 +129,8 @@ def test_valkey_backend_passthrough_calls(mocker):
 @pytest.mark.skipif(not has_glide, reason="glide extra is not installed")
 def test_glide_family_resolves_to_its_own_backend():
 
-    from glide import GlideClient  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
-    from glide_sync import GlideClient as SyncGlideClient  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+    from glide import GlideClient
+    from glide_sync import GlideClient as SyncGlideClient
 
     from redis_func_cache.adapters.glide import AsyncGlideAdapter, GlideAdapter
 
@@ -177,7 +177,7 @@ def test_glide_backend_shape_adaptation(mocker):
 def _glide_sync_config(lazy: bool = False):
     from urllib.parse import urlparse
 
-    from glide_sync import GlideClientConfiguration, NodeAddress  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+    from glide_sync import GlideClientConfiguration, NodeAddress
 
     parsed = urlparse(SERVER_URL)
     host = parsed.hostname or "127.0.0.1"
@@ -188,7 +188,7 @@ def _glide_sync_config(lazy: bool = False):
 def _glide_async_config(lazy: bool = False):
     from urllib.parse import urlparse
 
-    from glide import GlideClientConfiguration, NodeAddress  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+    from glide import GlideClientConfiguration, NodeAddress
 
     parsed = urlparse(SERVER_URL)
     host = parsed.hostname or "127.0.0.1"

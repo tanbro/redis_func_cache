@@ -161,7 +161,7 @@ class _GlideSyncCompat:
     # The glide_sync binding has no register_script: wrap a Script object and
     # expose the invoke_script-callable shape the adapter expects.
     def register_script(self, script: Any) -> Any:
-        from glide_sync import Script as _SyncScript  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+        from glide_sync import Script as _SyncScript
 
         script_obj = _SyncScript(script)
 
@@ -177,7 +177,7 @@ class _GlideSyncCompat:
         if getattr(self, "is_cluster", False):
             # GLIDE cluster scan takes a stateful cursor object; keep it here
             # across calls and answer the [cursor, keys] reply shape.
-            from glide_sync import ClusterScanCursor  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+            from glide_sync import ClusterScanCursor
 
             if not isinstance(cursor, ClusterScanCursor):
                 cursor = ClusterScanCursor()
@@ -211,7 +211,7 @@ class _GlideSyncCompat:
             cursor = reply[0]
 
     def zrange(self, key: Any, start: Any, stop: Any, withscores: bool = False, **kwargs: Any) -> Any:
-        from glide_sync import RangeByIndex  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+        from glide_sync import RangeByIndex
 
         rq = RangeByIndex(start, stop)
         if withscores:
@@ -261,7 +261,7 @@ class _GlideAsyncCompat:
 
     # glide-shaped contract passthroughs (used by the glide adapter)
     def register_script(self, script: Any) -> Any:
-        import glide  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+        import glide
 
         script_obj = glide.Script(script)
 
@@ -279,7 +279,7 @@ class _GlideAsyncCompat:
         if getattr(self, "is_cluster", False):
             # GLIDE cluster scan takes a stateful cursor object; keep it here
             # across calls and answer the [cursor, keys] reply shape.
-            from glide import ClusterScanCursor  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+            from glide import ClusterScanCursor
 
             if not isinstance(cursor, ClusterScanCursor):
                 cursor = ClusterScanCursor()
@@ -312,7 +312,7 @@ class _GlideAsyncCompat:
             cursor = reply[0]
 
     async def zrange(self, key: Any, start: Any, stop: Any, withscores: bool = False, **kwargs: Any) -> Any:
-        import glide  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+        import glide
 
         rq = glide.RangeByIndex(start, stop)
         if withscores:
@@ -363,8 +363,8 @@ def _load_family() -> dict[str, Any]:
     backend = FUNC_CACHE_TEST_BACKEND
     if backend == "glide":
         try:
-            import glide  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
-            import glide_sync  # ty: ignore[import-not-found] # type: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+            import glide
+            import glide_sync
         except ImportError:
             return {
                 "unavailable": True,

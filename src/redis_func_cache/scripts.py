@@ -34,18 +34,13 @@ from typing import TYPE_CHECKING, Any, cast, overload
 from weakref import WeakKeyDictionary
 
 from .serializers import json_encode
-from .typing import (
-    AsyncAdapter,
-    AsyncCacheScript,
-    Encodable,
-    ScriptText,
-    SyncAdapter,
-    SyncCacheScript,
-)
+from .typing import Encodable, ScriptText
 from .utils import read_lua_file
 
 if TYPE_CHECKING:  # pragma: no cover
     from typing import Literal
+
+    from .typing import AsyncAdapter, AsyncCacheScript, SyncAdapter, SyncCacheScript
 
 __all__ = (
     "FifoScripts",
@@ -195,25 +190,23 @@ class Scripts(ABC):
     ) -> tuple[SyncCacheScript, SyncCacheScript] | tuple[AsyncCacheScript, AsyncCacheScript]:
         """Register the get/put Lua scripts against the given adapter.
 
-        Registration is a local operation (the script SHA is computed, no
-        server round trip). Results are cached per adapter instance: with a
-        ``factory``, each call may receive a different client — and therefore
-        adapter — and the returned script objects must follow it. A
-        ``TypeError`` from the cache means the adapter is unhashable or cannot
-        be weak-referenced and is raised as-is.
+        Registration is a local operation (the script SHA is computed, no server round trip).
+
+        Results are cached per adapter instance:
+        with a ``factory``, each call may receive a different client - and therefore adapter — and the returned script objects must follow it.
+        A ``TypeError`` from the cache means the adapter is unhashable or cannot be weak-referenced and is raised as-is.
 
         Args:
             adapter: The adapter resolved from the bound cache's client.
 
         Returns:
-            Tuple of registered script objects (get, put), matching the
-            adapter's nature.
+            Tuple of registered script objects (get, put), matching the adapter's nature.
         """
         registered = self._registered.get(adapter)
         if registered is None:
             script_texts = self.read_lua_scripts()
             registered = cast(
-                tuple[SyncCacheScript, SyncCacheScript] | tuple[AsyncCacheScript, AsyncCacheScript],
+                "tuple[SyncCacheScript, SyncCacheScript] | tuple[AsyncCacheScript, AsyncCacheScript]",
                 (adapter.register_script(script_texts[0]), adapter.register_script(script_texts[1])),
             )
             self._registered[adapter] = registered

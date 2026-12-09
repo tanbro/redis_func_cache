@@ -65,16 +65,18 @@ from typing import TYPE_CHECKING, Any, cast
 from ..hashing import Hasher
 from ..keying import Keying
 from ..scripts import Scripts, build_get_args, build_put_args
-from ..typing import AsyncCacheScript, Encoded, SyncCacheScript
+from ..typing import Encoded
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..typing import (
         AsyncAdapter,
+        AsyncCacheScript,
         Encodable,
         HashValue,
         Key,
         KeyName,
         SyncAdapter,
+        SyncCacheScript,
     )
 
 __all__ = ("Policy",)

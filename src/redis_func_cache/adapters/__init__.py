@@ -166,7 +166,7 @@ def resolve_sync(client: Any, *, reason: str = "Expected a synchronous redis cli
     adapter = resolve(client)
     if adapter.is_async:
         raise TypeError(f"{reason}, got {type(client).__name__}")
-    return adapter
+    return adapter  # pyright: ignore[reportReturnType]
 
 
 def resolve_async(client: Any, *, reason: str = "Expected an asynchronous redis client") -> AsyncAdapter:
@@ -174,4 +174,4 @@ def resolve_async(client: Any, *, reason: str = "Expected an asynchronous redis 
     adapter = resolve(client)
     if not adapter.is_async:
         raise TypeError(f"{reason}, got {type(client).__name__}")
-    return adapter
+    return adapter  # pyright: ignore[reportReturnType]

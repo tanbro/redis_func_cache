@@ -39,11 +39,14 @@ import pickle
 from abc import ABC
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .fingerprint import hash_fingerprint
-from .typing import HashObjectProto, HashValue
+from .typing import HashValue
 from .utils import b64digest
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .typing import HashObjectProto
 
 __all__ = (
     "PICKLE_MD5_HASHER",
