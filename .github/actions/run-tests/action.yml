@@ -6,7 +6,7 @@ inputs:
     description: "Python version to install (optional)"
     required: false
     default: ""
-  test-backend:
+  test-client:
     description: "Client family the suite binds: redis, valkey or glide (see tests/_catches.py)"
     required: false
     default: "redis"
@@ -51,7 +51,7 @@ runs:
     - name: Run tests
       shell: bash
       env:
-        FUNC_CACHE_TEST_BACKEND: ${{ inputs.test-backend }}
+        FUNC_CACHE_TEST_BACKEND: ${{ inputs.test-client }}
         # Server addresses come from the testcontainers session (tests/_containers.py).
       run: uv run --no-dev pytest -x --cov --cov-report=xml
 

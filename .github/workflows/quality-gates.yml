@@ -15,10 +15,16 @@ permissions:
   contents: read
 
 jobs:
-  pre-commit:
+  # All whole-repo static checks in one job: they share the same environment
+  # (one checkout + one `uv sync`), each runs as its own step so a failure is
+  # still attributable, and only one status check needs branch protection.
+  static-check:
+    name: Static checks (pre-commit, mypy, pyright)
     runs-on: ubuntu-latest
     env:
-      LUALS_VERSION: 3.19.1
+      # Cache-key granularity for the unpinned pyright node bundle: refreshed
+      # monthly so a new pyright can pull its matching bundle.
+      CACHE_MONTH: "" # filled in by the "Compute cache month" step
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -27,6 +33,18 @@ jobs:
         uses: astral-sh/setup-uv@v10.1.0
         with:
           enable-cache: true
+
+      - name: Compute cache month
+        run: echo "CACHE_MONTH=$(date +%Y-%m)" >> "${GITHUB_ENV}"
+
+      # Track the latest lua-language-server release; the resolved tag feeds
+      # both the cache key and the download URL.
+      - name: Resolve latest lua-language-server release
+        id: luals-version
+        run: |
+          set -euo pipefail
+          tag="$(curl -sSfL https://api.github.com/repos/LuaLS/lua-language-server/releases/latest | jq -r .tag_name)"
+          echo "LUALS_VERSION=${tag}" >> "${GITHUB_ENV}"
 
       - name: Cache lua-language-server
         id: luals
@@ -53,16 +71,42 @@ jobs:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
 
-      - name: Sync project environment (for mypy)
+      # The optional client extras must be importable or every check against
+      # redis/valkey/glide modules cascades into reportMissingImports noise.
+      - name: Sync project environment
         run: uv sync --all-extras --dev
 
       - name: Run pre-commit on all files
         run: uvx pre-commit run --all-files
 
+      - name: Cache mypy results
+        uses: actions/cache@v6
+        with:
+          path: .mypy_cache
+          key: mypy-${{ runner.os }}-${{ env.CACHE_MONTH }}-${{ hashFiles('pyproject.toml', 'src/**/*.py') }}
+          restore-keys: mypy-${{ runner.os }}-${{ env.CACHE_MONTH }}-
+
+      # `--with` injects mypy without adding it to any dependency group;
+      # unpinned, so every run checks against the latest release.
+      - name: Run mypy
+        run: uv run --with mypy mypy
+
+      # pyrightconfig.json resolves imports against .venv (see the comments in
+      # that file): a bare run without the installed extras produces cascading
+      # false reportMissingImport errors for the optional client families.
+      - name: Cache pyright (node bundle)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/pyright
+          key: pyright-${{ runner.os }}-${{ env.CACHE_MONTH }}
+
+      - name: Run pyright
+        run: uvx pyright
+
   test:
-    name: Test (Python ${{ matrix.python-version }}${{ matrix.backend != 'redis' && format(', {0}', matrix.backend) || '' }})
+    name: Test (Python ${{ matrix.python-version }}${{ matrix.client != 'redis' && format(', {0}', matrix.client) || '' }})
     runs-on: ubuntu-latest
-    needs: [pre-commit]
+    needs: [static-check]
     strategy:
       # One failing cell must not hide the result of the others.
       fail-fast: false
@@ -71,27 +115,30 @@ jobs:
         # and the ceiling (3.15). Middle versions are covered by local
         # `bash tests/run.sh` and downstream CI.
         python-version: ["3.10", "3.15"]
-        backend: [redis, valkey, glide]
+        # Client family (client library, not server backend): the servers
+        # (standalone/cluster/sentinel Redis, Valkey) are provisioned by
+        # testcontainers inside each run.
+        client: [redis, valkey, glide]
         exclude:
           # valkey-glide publishes no wheels for Python >= 3.15; the client
           # library is absent, so conftest would module-skip the whole session.
           - python-version: "3.15"
-            backend: glide
+            client: glide
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # Each cell runs the FULL suite against its own server — this is the
-      # empirical guarantee behind the backend contract (no assumed
+      # Each cell runs the FULL suite against its own server pair — this is
+      # the empirical guarantee behind the client-family contract (no assumed
       # redis-py/valkey-py/glide isomorphism). Servers are started by the
       # tests themselves via testcontainers (standalone + 3-node cluster).
       - name: Run shared test steps
         uses: ./.github/actions/run-tests
         with:
           python-version: ${{ matrix.python-version }}
-          test-backend: ${{ matrix.backend }}
-          upload-codecov: ${{ matrix.backend == 'redis' && matrix.python-version == '3.10' }}
+          test-client: ${{ matrix.client }}
+          upload-codecov: ${{ matrix.client == 'redis' && matrix.python-version == '3.10' }}
           codecov-token: ${{ secrets.CODECOV_TOKEN }}
 
   # macOS/Windows test jobs are deliberately absent: the suite provisions its

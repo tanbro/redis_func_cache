@@ -9,6 +9,9 @@ on:
 
 permissions:
   contents: read
+  # Trusted publishing: the publish job exchanges a workflow-issued OIDC
+  # token with PyPI instead of a long-lived PYPI_API_TOKEN secret.
+  id-token: write
 
 jobs:
   # Decides whether this ref is a release: the tag must be valid PEP-440 (a
@@ -71,6 +74,12 @@ jobs:
     runs-on: ubuntu-latest
     needs: [check-release-tag, build]
     if: needs.check-release-tag.outputs.version != ''
+    # Optional: gate the publish behind a GitHub environment so it can carry
+    # protection rules (reviewers / restricted branches). The environment name
+    # must match what is registered in the PyPI publisher config.
+    environment:
+      name: pypi
+      url: https://pypi.org/p/redis-func-cache
     steps:
       - name: Download package distributions from artifact
         uses: actions/download-artifact@v8
@@ -80,6 +89,3 @@ jobs:
 
       - name: Publish package distributions to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          user: __token__
-          password: ${{ secrets.PYPI_API_TOKEN }}
