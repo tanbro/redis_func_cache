@@ -1,0 +1,85 @@
+name: Release
+
+# Tag pushes deliberately carry no `paths` filter: GitHub evaluates `paths`
+# against the pushed commits, and a tag push carries a commit set that may not
+# match, which can silently skip a release build. Release tags must always run.
+on:
+  push:
+    tags: ["*"]
+
+permissions:
+  contents: read
+
+jobs:
+  # Decides whether this ref is a release: the tag must be valid PEP-440 (a
+  # PyPI-publishable version); otherwise the output stays empty and
+  # build/publish skip.
+  check-release-tag:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check-release-tag.outputs.version }}
+    steps:
+      # Shallow checkout suffices: the script only reads GITHUB_REF, it runs no git.
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      - name: Validate PEP-440 tag (extract & check) and set output
+        id: check-release-tag
+        run: |
+          set -euo pipefail
+          # The script derives the candidate from GITHUB_REF and writes version=... to GITHUB_OUTPUT
+          uv run --no-project .github/scripts/check-release-tag.py
+
+  gates:
+    name: Quality gates (pre-commit + tests)
+    uses: ./.github/workflows/quality-gates.yml
+    secrets: inherit
+
+  build:
+    runs-on: ubuntu-latest
+    needs: [check-release-tag, gates]
+    if: needs.check-release-tag.outputs.version != ''
+    steps:
+      # Full history: hatch-vcs derives the version from the tag.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      - name: Build
+        run: uv build
+
+      - name: Upload package distributions to artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: redis_func_cache-dist-${{ needs.check-release-tag.outputs.version }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: [check-release-tag, build]
+    if: needs.check-release-tag.outputs.version != ''
+    steps:
+      - name: Download package distributions from artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: redis_func_cache-dist-${{ needs.check-release-tag.outputs.version }}
+          path: dist
+
+      - name: Publish package distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          user: __token__
+          password: ${{ secrets.PYPI_API_TOKEN }}

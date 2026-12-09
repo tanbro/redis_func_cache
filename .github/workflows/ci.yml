@@ -1,0 +1,35 @@
+name: CI
+
+# Tag pushes are handled by release.yml, which deliberately carries no
+# `paths` filter: GitHub evaluates `paths` against the pushed commits, and a
+# tag push carries a commit set that may not match, which can silently skip a
+# release build. Here `paths` keeps doc-only pushes off the test matrix
+# (pre-commit still covers docs formatting on release runs).
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/**
+      - src/**
+      - tests/**
+      - pyproject.toml
+      - .pre-commit-config.yaml
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/**
+      - src/**
+      - tests/**
+      - pyproject.toml
+      - .pre-commit-config.yaml
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: Quality gates (pre-commit + tests)
+    # The reusable workflow in quality-gates.yml defines the gates once; the
+    # CI and release callers cannot drift apart.
+    uses: ./.github/workflows/quality-gates.yml
+    secrets: inherit

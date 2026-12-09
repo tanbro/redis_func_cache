@@ -1,0 +1,99 @@
+name: Quality Gates
+
+# Reusable quality gate: pre-commit hooks plus the test matrix.
+# Called by ci.yml (branch/PR pushes) and release.yml (tag pushes), so the
+# gates are defined once and cannot drift between the two pipelines.
+
+on:
+  workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        description: "Codecov upload token; coverage upload is skipped when unset"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-latest
+    env:
+      LUALS_VERSION: 3.19.1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      - name: Cache lua-language-server
+        id: luals
+        uses: actions/cache@v6
+        with:
+          path: /opt/luals
+          key: luals-${{ runner.os }}-${{ env.LUALS_VERSION }}
+
+      - name: Download lua-language-server
+        if: steps.luals.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -sSfL -o /tmp/luals.tar.gz \
+            "https://github.com/LuaLS/lua-language-server/releases/download/${LUALS_VERSION}/lua-language-server-${LUALS_VERSION}-linux-x64.tar.gz"
+          mkdir -p /opt/luals
+          tar -xzf /tmp/luals.tar.gz -C /opt/luals
+
+      - name: Put lua-language-server on PATH
+        run: echo /opt/luals/bin >> "${GITHUB_PATH}"
+
+      - name: Cache pre-commit environments
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      - name: Sync project environment (for mypy)
+        run: uv sync --all-extras --dev
+
+      - name: Run pre-commit on all files
+        run: uvx pre-commit run --all-files
+
+  test:
+    name: Test (Python ${{ matrix.python-version }}${{ matrix.backend != 'redis' && format(', {0}', matrix.backend) || '' }})
+    runs-on: ubuntu-latest
+    needs: [pre-commit]
+    strategy:
+      # One failing cell must not hide the result of the others.
+      fail-fast: false
+      matrix:
+        # Library: test the declared floor (3.10, the requires-python bound)
+        # and the ceiling (3.15). Middle versions are covered by local
+        # `bash tests/run.sh` and downstream CI.
+        python-version: ["3.10", "3.15"]
+        backend: [redis, valkey, glide]
+        exclude:
+          # valkey-glide publishes no wheels for Python >= 3.15; the client
+          # library is absent, so conftest would module-skip the whole session.
+          - python-version: "3.15"
+            backend: glide
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Each cell runs the FULL suite against its own server — this is the
+      # empirical guarantee behind the backend contract (no assumed
+      # redis-py/valkey-py/glide isomorphism). Servers are started by the
+      # tests themselves via testcontainers (standalone + 3-node cluster).
+      - name: Run shared test steps
+        uses: ./.github/actions/run-tests
+        with:
+          python-version: ${{ matrix.python-version }}
+          test-backend: ${{ matrix.backend }}
+          upload-codecov: ${{ matrix.backend == 'redis' && matrix.python-version == '3.10' }}
+          codecov-token: ${{ secrets.CODECOV_TOKEN }}
+
+  # macOS/Windows test jobs are deliberately absent: the suite provisions its
+  # servers via testcontainers, and GitHub macOS runners have no Docker
+  # (Windows CI was disabled earlier; valkey-glide has no Windows wheels either).
