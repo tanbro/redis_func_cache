@@ -210,7 +210,11 @@ def _start_cluster(backend: str, size: int = 3) -> str:
         servers = [
             f"{server} --port {port} --cluster-enabled yes "
             f"--cluster-config-file /tmp/nodes-{port}.conf "
-            "--cluster-announce-ip 127.0.0.1 --appendonly no --save '' &"
+            "--cluster-announce-ip 127.0.0.1 --appendonly no --save ''"
+            # Redis >= 8.12 refuses to start a cluster whose bus port is not
+            # TLS-authenticated unless this is acknowledged; the single test
+            # container only exposes the bus to trusted hosts (its own nodes).
+            " --cluster-bus-port-protected-mode no &"
             for port in ports
         ]
         container = DockerContainer(
