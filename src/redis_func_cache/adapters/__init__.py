@@ -39,22 +39,28 @@ def _installed_client_error_types() -> tuple[type[Exception], ...]:
     types: list[type[Exception]] = []
     try:
         from redis import RedisError
-
-        types.append(RedisError)
     except ImportError:  # pragma: no cover - redis extra not installed
         pass
+    else:
+        types.append(RedisError)
     try:
         from valkey.exceptions import ValkeyError
-
-        types.append(ValkeyError)
     except ImportError:  # pragma: no cover - valkey extra not installed
         pass
-    for module_name in ("glide", "glide_sync"):
-        try:
-            module = __import__(module_name)
-            types.append(module.GlideError)
-        except ImportError:  # pragma: no cover - glide extra not installed
-            pass
+    else:
+        types.append(ValkeyError)
+    try:
+        import glide
+    except ImportError:
+        pass
+    else:
+        types.append(glide.GlideError)
+    try:
+        import glide_sync
+    except ImportError:
+        pass
+    else:
+        types.append(glide_sync.GlideError)
     return tuple(types)
 
 
