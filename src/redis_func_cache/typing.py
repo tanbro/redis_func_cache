@@ -1,12 +1,14 @@
-"""Shared type aliases and client capability guards.
+"""Shared type aliases.
 
 The library never talks to a client library directly: every Redis/Valkey IO goes
 through an adapter (see :mod:`redis_func_cache.adapters`), and this module names
 what the core works with — clients, adapters, registered scripts and a few value
-aliases. It imports **no** client library at runtime: clients are detected by
-capability, and their classes are named only for type checkers. Another client
-family is therefore supported by writing an adapter module and extending the
-unions here, without touching the core.
+aliases. It imports **no** client library at runtime: their classes are named
+only for type checkers. Another client family is therefore supported by writing
+an adapter module and extending the unions here, without touching the core.
+Runtime questions about a client — its nature (sync/async, see
+:func:`redis_func_cache.adapters.is_sync_client`) or its family — belong to the
+adapters package as well.
 
 .. versionchanged:: 1.0
     The ``redis.*`` type unions and the isinstance-based guards are replaced:
@@ -20,7 +22,7 @@ unions here, without touching the core.
 from __future__ import annotations
 
 from collections.abc import Callable
-from inspect import iscoroutinefunction, ismodule
+from inspect import ismodule
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias, TypeGuard, TypeVar
 
@@ -206,39 +208,6 @@ if TYPE_CHECKING:  # pragma: no cover
 
     Async counterpart of :data:`SyncCacheScript`.
     """
-
-
-_ASYNC_COMMAND_CANDIDATES = ("execute_command", "unlink", "delete", "get")
-"""Method names probed, in order, for the coroutine-function check.
-
-``execute_command`` is the first choice: it is ``async def`` on every
-redis-py/valkey-py async client (since the 4.2 asyncio port) and a plain
-function on sync clients, and it is not overridden by command mixins.
-"""
-
-
-def _detect_async(client: Any) -> bool:
-    """Return ``True`` if the client's command methods are coroutine functions."""
-    cls = type(client)
-    for name in _ASYNC_COMMAND_CANDIDATES:
-        fn = getattr(cls, name, None)
-        if fn is not None:
-            return iscoroutinefunction(fn)
-    raise TypeError(f"Cannot determine whether {cls.__module__}.{cls.__qualname__} is synchronous or asynchronous")
-
-
-def is_sync_client(client: Any) -> TypeGuard[Any]:
-    """Return ``True`` if the given client is a synchronous client.
-
-    Works for any supported client family (redis-py, valkey-py, ...): the
-    detection is capability-based, no client library is imported.
-    """
-    return not _detect_async(client)
-
-
-def is_async_client(client: Any) -> TypeGuard[Any]:
-    """Return ``True`` if the given client is an asynchronous client."""
-    return _detect_async(client)
 
 
 def is_module(val: Any) -> TypeGuard[ModuleType]:

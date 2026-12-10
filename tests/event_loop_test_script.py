@@ -7,7 +7,7 @@ import asyncio
 import sys
 from uuid import uuid4
 
-from redis_func_cache.typing import is_async_client
+from redis_func_cache.adapters import is_async_client
 
 from ._catches import ASYNC_CACHES
 

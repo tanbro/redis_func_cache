@@ -33,7 +33,7 @@ classifiers = [
 dynamic = ["version"]
 
 dependencies = [
-  "typing-extensions>=4.5.0; python_version<'3.12'",
+  "typing-extensions>=4.13; python_version<'3.13'",
 ]
 
 [project.urls]

@@ -12,7 +12,7 @@ import importlib.util
 import pytest
 
 from redis_func_cache.adapters import resolve, resolve_async, resolve_sync
-from redis_func_cache.typing import is_async_client, is_sync_client
+from redis_func_cache.adapters import is_async_client, is_sync_client
 
 from ._catches import SERVER_URL, bare_async_client, bare_sync_client
 
