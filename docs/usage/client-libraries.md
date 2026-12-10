@@ -80,7 +80,7 @@ Practical consequences:
 
 - Your `factory` and pool habits are unchanged — the adapter wraps whatever the factory returns,
   per invocation (see [Redis Client Lifecycle](considerations.md#redis-client-lifecycle)).
-- `ignore_redis_errors` catches the error base classes of the **installed** client families
+- `ignore_backend_errors` catches the error base classes of the **installed** client families
   (`redis.RedisError`, `valkey.exceptions.ValkeyError`, `glide.GlideError`, ...), so degradation
   behaves the same whichever family is bound.
 - Supporting a further redis-py-shaped client means writing one adapter module (a dozen

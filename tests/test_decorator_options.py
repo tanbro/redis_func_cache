@@ -12,7 +12,7 @@ accepts:
   cache that quietly runs with the default cost, not an error);
 - an option that is not JSON-encodable fails on the **read** path, before the
   wrapped function ever runs, and that failure is not a
-  :class:`redis.exceptions.RedisError` — so :attr:`ignore_redis_errors` does
+  :class:`redis.exceptions.RedisError` — so :attr:`ignore_backend_errors` does
   not cover it.
 """
 
@@ -105,14 +105,14 @@ class TestUnencodableOption:
         assert executed == []  # the read path is reached before the call
         cache.purge()
 
-    def test_ignore_redis_errors_does_not_cover_it(self):
-        """``ignore_redis_errors=True`` promises graceful degradation for Redis failures only.
+    def test_ignore_backend_errors_does_not_cover_it(self):
+        """``ignore_backend_errors=True`` promises graceful degradation for Redis failures only.
 
         The options JSON is serialized client-side, so its ``TypeError`` is not
         a :class:`RedisError` and survives the degrade path: the caller gets an
         exception where a Redis outage would have returned a fresh value.
         """
-        cache = RedisFuncCache("unencodable_degrade", lru_policy, factory=redis_factory, ignore_redis_errors=True)
+        cache = RedisFuncCache("unencodable_degrade", lru_policy, factory=redis_factory, ignore_backend_errors=True)
         cache.purge()
         executed = []
 

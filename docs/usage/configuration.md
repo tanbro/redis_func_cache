@@ -204,10 +204,10 @@ with cache.no_cache():
 
 ## Error Tolerance
 
-By default, a Redis failure propagates to the caller of the decorated function. With `ignore_redis_errors` enabled, `RedisError`s raised by cache reads and writes are swallowed instead — a failing Redis never takes the application down, and errors are counted in the cache statistics (`Stats.err`):
+By default, a Redis failure propagates to the caller of the decorated function. With `ignore_backend_errors` enabled, `RedisError`s raised by cache reads and writes are swallowed instead — a failing Redis never takes the application down, and errors are counted in the cache statistics (`Stats.err`):
 
 ```python
-cache = RedisFuncCache("my-cache", lru_t_policy, factory=factory, ignore_redis_errors=True)
+cache = RedisFuncCache("my-cache", lru_t_policy, factory=factory, ignore_backend_errors=True)
 ```
 
 The option can also be overridden per invocation on `exec` / `aexec` (passing `None` falls back to the instance-level setting). Handler exceptions are _not_ covered — they are always the application's responsibility (see [Handlers](handlers.md#error-handling)).

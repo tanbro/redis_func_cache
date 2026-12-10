@@ -1,4 +1,4 @@
-"""针对 ``ignore_redis_errors`` 选项的测试。
+"""针对 ``ignore_backend_errors`` 选项的测试。
 
 这些测试不依赖真实的 Redis 服务器：直接替换缓存实例的 ``get``/``put``/``aget``/``aput``，
 在该边界抛出 :class:`redis.exceptions.RedisError`，从而验证 ``exec``/``aexec`` 的错误处置逻辑、
@@ -60,7 +60,7 @@ class TestSyncExec:
         assert stats.write == 0
 
     def test_read_error_ignored_degrades_to_execution(self, monkeypatch: pytest.MonkeyPatch):
-        cache = make_sync_cache(ignore_redis_errors=True)
+        cache = make_sync_cache(ignore_backend_errors=True)
         calls = []
 
         @cache
@@ -101,7 +101,7 @@ class TestSyncExec:
         assert stats.write == 0
 
     def test_write_error_ignored_returns_result(self, monkeypatch: pytest.MonkeyPatch):
-        cache = make_sync_cache(ignore_redis_errors=True)
+        cache = make_sync_cache(ignore_backend_errors=True)
 
         @cache
         def echo(x):
@@ -119,13 +119,13 @@ class TestSyncExec:
         assert stats.write == 0
 
     def test_decorate_overrides_instance(self, monkeypatch: pytest.MonkeyPatch):
-        cache = make_sync_cache(ignore_redis_errors=True)
+        cache = make_sync_cache(ignore_backend_errors=True)
 
-        @cache.decorate(ignore_redis_errors=False)
+        @cache.decorate(ignore_backend_errors=False)
         def strict(x):
             return x
 
-        @cache.decorate(ignore_redis_errors=True)
+        @cache.decorate(ignore_backend_errors=True)
         def tolerant(x):
             return x
 
@@ -135,7 +135,7 @@ class TestSyncExec:
         assert tolerant("v") == "v"
 
     def test_direct_exec_falls_back_to_instance(self, monkeypatch: pytest.MonkeyPatch):
-        cache = make_sync_cache(ignore_redis_errors=True)
+        cache = make_sync_cache(ignore_backend_errors=True)
 
         def f(x):
             return x
@@ -144,7 +144,7 @@ class TestSyncExec:
         # 直接调用 exec 时，未显式传参则回退到实例级设置
         assert cache.exec(f, ("v",), {}) == "v"
 
-        cache.ignore_redis_errors = False
+        cache.ignore_backend_errors = False
         with pytest.raises(RedisConnectionError):
             cache.exec(f, ("v",), {})
 
@@ -172,7 +172,7 @@ class TestAsyncAexec:
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_read_error_ignored_degrades_to_execution(self, monkeypatch: pytest.MonkeyPatch):
-        cache = make_async_cache(ignore_redis_errors=True)
+        cache = make_async_cache(ignore_backend_errors=True)
         calls = []
 
         @cache
@@ -215,7 +215,7 @@ class TestAsyncAexec:
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_write_error_ignored_returns_result(self, monkeypatch: pytest.MonkeyPatch):
-        cache = make_async_cache(ignore_redis_errors=True)
+        cache = make_async_cache(ignore_backend_errors=True)
 
         @cache
         async def echo(x):
@@ -234,13 +234,13 @@ class TestAsyncAexec:
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_decorate_overrides_instance(self, monkeypatch: pytest.MonkeyPatch):
-        cache = make_async_cache(ignore_redis_errors=True)
+        cache = make_async_cache(ignore_backend_errors=True)
 
-        @cache.decorate(ignore_redis_errors=False)
+        @cache.decorate(ignore_backend_errors=False)
         async def strict(x):
             return x
 
-        @cache.decorate(ignore_redis_errors=True)
+        @cache.decorate(ignore_backend_errors=True)
         async def tolerant(x):
             return x
 

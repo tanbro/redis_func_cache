@@ -157,7 +157,7 @@ With no handler at any level, behavior is identical to a cache without the handl
 
 ## Error Handling
 
-Handlers are orthogonal to `ignore_redis_errors`, and handler errors are **entirely the application's responsibility**:
+Handlers are orthogonal to `ignore_backend_errors`, and handler errors are **entirely the application's responsibility**:
 
 1. Redis errors from the library's own get/put are handled by the existing logic and are not routed through the handler.
 2. Exceptions raised by a handler propagate to the caller. The library provides **no** retry, fallback, degradation, or error counting for handler failures. A handler that wants to degrade should catch its own exceptions and return `handled=False` (before-boundaries) or the original value (after-boundaries) to fall back to the library default.

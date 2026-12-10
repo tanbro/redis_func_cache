@@ -33,7 +33,7 @@ if TYPE_CHECKING:  # pragma: no cover
 def _installed_client_error_types() -> tuple[type[Exception], ...]:
     """Collect the error base classes of every installed client family.
 
-    ``ignore_redis_errors`` catches exactly these, whatever family the bound
+    ``ignore_backend_errors`` catches exactly these, whatever family the bound
     client belongs to.
     """
     types: list[type[Exception]] = []

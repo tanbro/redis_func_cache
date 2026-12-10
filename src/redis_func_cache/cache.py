@@ -130,7 +130,7 @@ class RedisFuncCache(Generic[ClientT]):
         maxsize: int = DEFAULT_MAXSIZE,
         ttl: int = DEFAULT_TTL,
         update_ttl: bool = True,
-        ignore_redis_errors: bool = False,
+        ignore_backend_errors: bool = False,
         prefix: str = DEFAULT_PREFIX,
         serializer: SerializerSetterValueT = "json",
         handler: HandlerProtocol | None = None,
@@ -225,7 +225,7 @@ class RedisFuncCache(Generic[ClientT]):
 
                 .. versionadded:: 0.5
 
-            ignore_redis_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.CLIENT_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis server/cluster.
+            ignore_backend_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.CLIENT_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis server/cluster.
 
                 - When ``False`` (default), the error is re-raised to the caller of the decorated function.
                 - When ``True``, the error is logged and recorded in :attr:`Stats.err`, and the cache degrades gracefully:
@@ -233,7 +233,7 @@ class RedisFuncCache(Generic[ClientT]):
                   - a read error is treated as a cache miss, and the user function executes as usual;
                   - a write error is discarded, and the user function's return value is still returned, just not cached.
 
-                Assigned to property :attr:`ignore_redis_errors`.
+                Assigned to property :attr:`ignore_backend_errors`.
 
                 .. versionadded:: 1.0
 
@@ -298,7 +298,7 @@ class RedisFuncCache(Generic[ClientT]):
         self.maxsize = maxsize
         self.ttl = ttl
         self.update_ttl = update_ttl
-        self.ignore_redis_errors = ignore_redis_errors
+        self.ignore_backend_errors = ignore_backend_errors
         # Only accept a policy instance. Policies are stateless: the key
         # namespace is passed to policy methods per call, so the instance is
         # stored as-is and built-in presets can be shared across caches.
@@ -382,12 +382,12 @@ class RedisFuncCache(Generic[ClientT]):
         self._update_ttl = bool(value)
 
     @property
-    def ignore_redis_errors(self) -> bool:
-        return self._ignore_redis_errors
+    def ignore_backend_errors(self) -> bool:
+        return self._ignore_backend_errors
 
-    @ignore_redis_errors.setter
-    def ignore_redis_errors(self, value: bool):
-        self._ignore_redis_errors = bool(value)
+    @ignore_backend_errors.setter
+    def ignore_backend_errors(self, value: bool):
+        self._ignore_backend_errors = bool(value)
 
     @property
     def serializer(self) -> SerializerPairT:
@@ -586,7 +586,7 @@ class RedisFuncCache(Generic[ClientT]):
         deserialize_func: DeserializerT | None = None,
         bound: BoundArguments | None = None,
         field_ttl: int = 0,
-        ignore_redis_errors: bool | None = None,
+        ignore_backend_errors: bool | None = None,
         handler: HandlerProtocol | None = None,
         **options,
     ) -> Any:
@@ -606,9 +606,9 @@ class RedisFuncCache(Generic[ClientT]):
 
             field_ttl: Time-to-live (in seconds) for the cached field.
 
-            ignore_redis_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.CLIENT_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis backend.
+            ignore_backend_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.CLIENT_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis backend.
 
-                - When :data:`None` (default), fall back to the instance-level :attr:`ignore_redis_errors` setting.
+                - When :data:`None` (default), fall back to the instance-level :attr:`ignore_backend_errors` setting.
                 - When ``False``, the error is re-raised to the caller.
                 - When ``True``, the error is logged and recorded in :attr:`Stats.err`, and the cache degrades gracefully.
 
@@ -630,8 +630,8 @@ class RedisFuncCache(Generic[ClientT]):
         """
         mode = self._mode.get()
         stats = self._stats.get()
-        if ignore_redis_errors is None:
-            ignore_redis_errors = self.ignore_redis_errors
+        if ignore_backend_errors is None:
+            ignore_backend_errors = self.ignore_backend_errors
         client = self.get_client()
         adapter = resolve_sync(client, reason="The sync execution path requires a synchronous redis client")
         if stats:
@@ -660,7 +660,7 @@ class RedisFuncCache(Generic[ClientT]):
             except CLIENT_ERRORS as error:
                 if stats:
                     stats.err += 1
-                if ignore_redis_errors:
+                if ignore_backend_errors:
                     self._logger.error("exec backend error: %s", error)
                 else:
                     raise
@@ -736,7 +736,7 @@ class RedisFuncCache(Generic[ClientT]):
             except CLIENT_ERRORS as error:
                 if stats:
                     stats.err += 1
-                if ignore_redis_errors:
+                if ignore_backend_errors:
                     self._logger.error("exec backend error: %s", error)
                 else:
                     raise
@@ -754,15 +754,15 @@ class RedisFuncCache(Generic[ClientT]):
         deserialize_func: DeserializerT | None = None,
         bound: BoundArguments | None = None,
         field_ttl: int = 0,
-        ignore_redis_errors: bool | None = None,
+        ignore_backend_errors: bool | None = None,
         handler: HandlerProtocol | None = None,
         **options,
     ) -> Any:
         """Asynchronous version of :meth:`.exec`"""
         mode = self._mode.get()
         stats = self._stats.get()
-        if ignore_redis_errors is None:
-            ignore_redis_errors = self.ignore_redis_errors
+        if ignore_backend_errors is None:
+            ignore_backend_errors = self.ignore_backend_errors
         client = self.get_client()
         adapter = resolve_async(client, reason="The async execution path requires an asynchronous redis client")
         if stats:
@@ -791,7 +791,7 @@ class RedisFuncCache(Generic[ClientT]):
             except CLIENT_ERRORS as error:
                 if stats:
                     stats.err += 1
-                if ignore_redis_errors:
+                if ignore_backend_errors:
                     self._logger.error("aexec backend error: %s", error)
                 else:
                     raise
@@ -869,7 +869,7 @@ class RedisFuncCache(Generic[ClientT]):
             except CLIENT_ERRORS as error:
                 if stats:
                     stats.err += 1
-                if ignore_redis_errors:
+                if ignore_backend_errors:
                     self._logger.error("aexec backend error: %s", error)
                 else:
                     raise
@@ -885,7 +885,7 @@ class RedisFuncCache(Generic[ClientT]):
         *,
         serializer: SerializerSetterValueT | None = None,
         ttl: int | None = None,
-        ignore_redis_errors: bool | None = None,
+        ignore_backend_errors: bool | None = None,
         handler: HandlerProtocol | None = None,
         excludes: Sequence[str] | None = None,
         excludes_positional: Sequence[int] | None = None,
@@ -926,9 +926,9 @@ class RedisFuncCache(Generic[ClientT]):
 
                 .. versionadded:: 0.5
 
-            ignore_redis_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.CLIENT_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis backend.
+            ignore_backend_errors: Whether to ignore backend errors (any of :data:`redis_func_cache.adapters.CLIENT_ERRORS`, e.g. :class:`redis.RedisError` or :class:`valkey.exceptions.ValkeyError`) raised when reading from or writing to the redis backend.
 
-                - When :data:`None` (default), fall back to the instance-level :attr:`ignore_redis_errors` setting.
+                - When :data:`None` (default), fall back to the instance-level :attr:`ignore_backend_errors` setting.
                 - When ``False``, the error is re-raised to the caller.
                 - When ``True``, the error is logged and recorded in :attr:`Stats.err`, and the cache degrades gracefully.
 
@@ -1057,7 +1057,7 @@ class RedisFuncCache(Generic[ClientT]):
                         deserialize_func,
                         bound,
                         field_ttl,
-                        ignore_redis_errors,
+                        ignore_backend_errors,
                         handler,
                         **options,
                     )
@@ -1076,7 +1076,7 @@ class RedisFuncCache(Generic[ClientT]):
                         deserialize_func,
                         bound,
                         field_ttl,
-                        ignore_redis_errors,
+                        ignore_backend_errors,
                         handler,
                         **options,
                     )
