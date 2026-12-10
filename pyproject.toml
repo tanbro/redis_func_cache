@@ -12,7 +12,6 @@ requires-python = ">=3.10"
 
 keywords = ["redis", "cache", "decorator"]
 
-license = "BSD-3-Clause"
 license-files = ["LICENSE.md"]
 
 classifiers = [
