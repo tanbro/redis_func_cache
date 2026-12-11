@@ -31,7 +31,7 @@ repos:
       - id: markdownlint-cli2
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.7
     hooks:
       - id: ruff
         types_or: [python, pyi, jupyter, pyproject]
@@ -40,9 +40,10 @@ repos:
         types_or: [python, pyi, jupyter, markdown, quarto]
 
   - repo: https://github.com/astral-sh/ty-pre-commit
-    rev: v1.3.0
+    rev: v1.4.0
     hooks:
       - id: ty
+        args: [--fix]
 
   - repo: local
     hooks:
@@ -56,6 +57,5 @@ repos:
         name: prettier
         entry: prettier
         language: node
-        additional_dependencies: ["prettier@3.9.9"]
-        pass_filenames: true
+        additional_dependencies: ["prettier"]
         args: ["--write", "--ignore-unknown"]

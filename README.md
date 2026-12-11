@@ -141,7 +141,7 @@ Start a Redis server, then run the test suite (a Docker Compose file in the `doc
 
 ## Develop
 
-To set up a development environment, clone the repository and see [CONTRIBUTING.md](https://github.com/tanbro/redis_func_cache/blob/main/CONTRIBUTING.md#development-setup) for the full setup (virtual environment, dependencies, [pre-commit][] hooks — some of which invoke host tools such as [uv][], Node.js and `lua-language-server` — plus coding conventions and the architecture overview).
+To set up a development environment, clone the repository and see [CONTRIBUTING.md](CONTRIBUTING.md#development-setup) for the full setup (virtual environment, dependencies, [pre-commit][] hooks — some of which invoke host tools such as Node.js, [lua-language-server][] — plus coding conventions and the architecture overview).
 
 ## Architecture
 
@@ -152,5 +152,5 @@ The library composes three orthogonal components into an eviction policy: **Keyi
 [valkey]: https://valkey.io/ "Valkey is an open source (BSD licensed), in-memory data structure store used as a database, cache, message broker, and streaming engine."
 [decorator]: https://docs.python.org/glossary.html#term-decorator "A function returning another function, usually applied as a function transformation using the @wrapper syntax"
 [pre-commit]: https://pre-commit.com/ "A framework for managing and maintaining multi-language pre-commit hooks."
-[uv]: https://docs.astral.sh/uv/ "An extremely fast Python package and project manager, written in Rust."
+[lua-language-server]: https://luals.github.io/ "The Lua Language Server"
 [`RedisFuncCache`]: redis_func_cache.cache.RedisFuncCache
