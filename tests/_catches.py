@@ -59,6 +59,7 @@ from redis_func_cache import (
     rr_cluster_multiple_policy,
     rr_policy,
 )
+from redis_func_cache.adapters import is_async_client
 from redis_func_cache.policies.fifo import fifo_cluster_policy, fifo_multiple_policy
 from redis_func_cache.policies.gdsf import gdsf_cluster_policy
 from redis_func_cache.policies.hyperbolic import hyperbolic_cluster_policy
@@ -71,7 +72,6 @@ from redis_func_cache.policies.lru import (
 )
 from redis_func_cache.policies.mru import mru_cluster_policy, mru_multiple_policy
 from redis_func_cache.policies.rr import rr_cluster_policy, rr_multiple_policy
-from redis_func_cache.adapters import is_async_client
 
 from ._containers import start_servers
 
