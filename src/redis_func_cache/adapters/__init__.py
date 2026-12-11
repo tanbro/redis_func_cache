@@ -50,6 +50,11 @@ __all__ = (
 )
 
 if TYPE_CHECKING:  # pragma: no cover
+    # ``Any`` — not ``object`` — because the registry cannot express, in its
+    # type, the runtime invariant that a factory is only ever invoked after its
+    # matcher accepted the client: the factory entries of the individual family
+    # modules declare their (narrower) client unions, and a ``Callable[[object],
+    # ...]`` alias would reject them by contravariance.
     FamilyMatcher = Callable[[Any], bool]
     FamilyFactory = Callable[[Any], SyncAdapter | AsyncAdapter]
 
@@ -120,7 +125,7 @@ function on sync clients, and it is not overridden by command mixins.
 """
 
 
-def _detect_async(client: Any) -> bool:
+def _detect_async(client: object) -> bool:
     """Return ``True`` if the client's command methods are coroutine functions."""
     cls = type(client)
     for name in _ASYNC_COMMAND_CANDIDATES:
@@ -130,7 +135,7 @@ def _detect_async(client: Any) -> bool:
     raise TypeError(f"Cannot determine whether {cls.__module__}.{cls.__qualname__} is synchronous or asynchronous")
 
 
-def is_sync_client(client: Any) -> TypeGuard[Any]:
+def is_sync_client(client: object) -> TypeGuard[Any]:
     """Return ``True`` if the given client is a synchronous client.
 
     Works for any supported client family (redis-py, valkey-py, ...): the
@@ -143,7 +148,7 @@ def is_sync_client(client: Any) -> TypeGuard[Any]:
     return not _detect_async(client)
 
 
-def is_async_client(client: Any) -> TypeGuard[Any]:
+def is_async_client(client: object) -> TypeGuard[Any]:
     """Return ``True`` if the given client is an asynchronous client."""
     return _detect_async(client)
 
@@ -182,7 +187,7 @@ else:  # pragma: no cover
     _register_family("valkey-glide", _glide_matches, _glide_create)
 
 
-def _unsupported_message(client: Any) -> str:
+def _unsupported_message(client: object) -> str:
     cls = type(client)
     installed = ", ".join(name for name, _, _ in _FAMILIES)
     return (

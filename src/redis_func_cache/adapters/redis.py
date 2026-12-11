@@ -14,7 +14,7 @@ inside each command), so the adapter adds nothing on top.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 import redis.asyncio.client
 import redis.asyncio.cluster
@@ -23,6 +23,11 @@ import redis.cluster
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import AsyncIterator, Iterator
+
+    from redis import Redis as RedisSync
+    from redis.asyncio.client import Redis as RedisAsync
+    from redis.asyncio.cluster import RedisCluster as RedisClusterAsync
+    from redis.cluster import RedisCluster as RedisClusterSync
 
     from ..typing import (
         AsyncAdapter,
@@ -43,7 +48,7 @@ class RedisAdapter:
 
     is_async: Literal[False] = False
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: RedisSync | RedisClusterSync) -> None:
         self._client = client
 
     def register_script(self, script: ScriptText) -> SyncCacheScript:
@@ -72,7 +77,7 @@ class AsyncRedisAdapter:
 
     is_async: Literal[True] = True
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: RedisAsync | RedisClusterAsync) -> None:
         self._client = client
 
     def register_script(self, script: ScriptText) -> AsyncCacheScript:
@@ -96,7 +101,7 @@ class AsyncRedisAdapter:
         return await self._client.zcard(key)
 
 
-def matches(client: Any) -> bool:
+def matches(client: object) -> bool:
     """Return ``True`` if the client belongs to the redis-py family."""
     return isinstance(
         client,
@@ -109,7 +114,7 @@ def matches(client: Any) -> bool:
     )
 
 
-def create_adapter(client: Any) -> SyncAdapter | AsyncAdapter:
+def create_adapter(client: RedisSync | RedisClusterSync | RedisAsync | RedisClusterAsync) -> SyncAdapter | AsyncAdapter:
     """Build the nature-matching adapter for a redis-py client."""
     if isinstance(client, (redis.asyncio.client.Redis, redis.asyncio.cluster.RedisCluster)):
         return AsyncRedisAdapter(client)

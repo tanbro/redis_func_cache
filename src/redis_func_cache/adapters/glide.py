@@ -34,9 +34,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, cast
 
 if TYPE_CHECKING:  # pragma: no cover
-    from collections.abc import AsyncIterator, Iterator
+    from collections.abc import AsyncIterator, Iterable, Iterator
 
-    from ..typing import AsyncAdapter, KeyName, ScriptText, SyncAdapter
+    # Same disjoint-extras rule as at runtime: each binding is its own extra,
+    # so either import may fail without dropping the other's names.
+    try:
+        from glide import GlideClient as GlideAsync
+        from glide import GlideClusterClient as GlideAsyncCluster
+        from glide_sync import GlideClient as GlideSync
+        from glide_sync import GlideClusterClient as GlideClusterSync
+    except ImportError:  # pragma: no cover - glide extras not installed
+        pass
+
+    from ..typing import AsyncAdapter, Encodable, Key, KeyName, ScriptText, SyncAdapter
 
 
 __all__ = ("AsyncGlideAdapter", "AsyncGlideScript", "GlideAdapter", "GlideScript")
@@ -47,7 +57,7 @@ no ``int`` / ``float`` (they travel as ``repr``-encoded bytes, see below).
 """
 
 
-def _encode_script_args(args: Any) -> list[GlideEncodable]:
+def _encode_script_args(args: Iterable[Encodable]) -> list[GlideEncodable]:
     """Encode script ARGV entries the way redis-py's encoder does.
 
     GLIDE's script invocation accepts only ``str`` / bytes-like arguments,
@@ -71,13 +81,13 @@ class GlideScript:
 
     __slots__ = ("_client", "_script")
 
-    def __init__(self, client: Any, code: ScriptText) -> None:
+    def __init__(self, client: GlideSync | GlideClusterSync, code: ScriptText) -> None:
         import glide_sync
 
         self._client = client
         self._script = glide_sync.Script(code)
 
-    def __call__(self, *, keys: Any, args: Any) -> Any:
+    def __call__(self, *, keys: Iterable[Key], args: Iterable[Encodable]) -> Any:
         return self._client.invoke_script(self._script, keys=list(keys), args=_encode_script_args(args))
 
 
@@ -86,13 +96,13 @@ class AsyncGlideScript:
 
     __slots__ = ("_client", "_script")
 
-    def __init__(self, client: Any, code: ScriptText) -> None:
+    def __init__(self, client: GlideAsync | GlideAsyncCluster, code: ScriptText) -> None:
         import glide
 
         self._client = client
         self._script = glide.Script(code)
 
-    async def __call__(self, *, keys: Any, args: Any) -> Any:
+    async def __call__(self, *, keys: Iterable[Key], args: Iterable[Encodable]) -> Any:
         return await self._client.invoke_script(self._script, keys=list(keys), args=_encode_script_args(args))
 
 
@@ -103,7 +113,7 @@ class GlideAdapter:
 
     is_async: Literal[False] = False
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: GlideSync | GlideClusterSync) -> None:
         self._client = client
 
     def register_script(self, script: ScriptText) -> GlideScript:
@@ -119,9 +129,13 @@ class GlideAdapter:
                 # The reply is [next_cursor, keys]; GLIDE annotates the raw
                 # reply array as List[Union[ClusterScanCursor, List[bytes]]],
                 # so the positions are narrowed with casts to its own types.
-                reply = self._client.scan(cursor, match=match)
-                cursor = cast(glide_sync.ClusterScanCursor, reply[0])
-                keys = cast("list[bytes]", reply[1])
+                # The ``or getattr`` capability fallback defeats branch
+                # narrowing, so the client is cast to the cluster class that
+                # this branch handles.
+                client = cast(glide_sync.GlideClusterClient, self._client)
+                cluster_reply = client.scan(cursor, match=match)
+                cursor = cast(glide_sync.ClusterScanCursor, cluster_reply[0])
+                keys = cast("list[bytes]", cluster_reply[1])
                 yield from keys
         else:
             # GLIDE's argument encoder only accepts str/bytes-like, so the SCAN
@@ -163,7 +177,7 @@ class AsyncGlideAdapter:
 
     is_async: Literal[True] = True
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: GlideAsync | GlideAsyncCluster) -> None:
         self._client = client
 
     def register_script(self, script: ScriptText) -> AsyncGlideScript:
@@ -176,10 +190,12 @@ class AsyncGlideAdapter:
         if isinstance(self._client, glide.GlideClusterClient) or getattr(self._client, "is_cluster", False):
             cursor = glide.ClusterScanCursor()
             while not cursor.is_finished():
-                # See the sync scan_iter: the reply is [next_cursor, keys].
-                reply = await self._client.scan(cursor, match=match)
-                cursor = cast(glide.ClusterScanCursor, reply[0])
-                keys = cast("list[bytes]", reply[1])
+                # See the sync scan_iter: the reply is [next_cursor, keys],
+                # and the capability fallback defeats branch narrowing.
+                client = cast(glide.GlideClusterClient, self._client)
+                cluster_reply = await client.scan(cursor, match=match)
+                cursor = cast(glide.ClusterScanCursor, cluster_reply[0])
+                keys = cast("list[bytes]", cluster_reply[1])
                 for key in keys:
                     yield key
         else:
@@ -222,7 +238,7 @@ def _glide_client_types() -> tuple[type, ...]:
     return tuple(types)
 
 
-def matches(client: Any) -> bool:
+def matches(client: object) -> bool:
     """Return ``True`` if the client belongs to the valkey-glide family.
 
     Matches glide classes by identity, plus a capability fallback
@@ -232,7 +248,7 @@ def matches(client: Any) -> bool:
     return isinstance(client, _glide_client_types()) or hasattr(type(client), "invoke_script")
 
 
-def create_adapter(client: Any) -> SyncAdapter | AsyncAdapter:
+def create_adapter(client: GlideAsync | GlideAsyncCluster | GlideSync | GlideClusterSync) -> SyncAdapter | AsyncAdapter:
     """Build the nature-matching adapter for a valkey-glide client."""
     try:
         import glide
@@ -248,7 +264,10 @@ def create_adapter(client: Any) -> SyncAdapter | AsyncAdapter:
     else:
         if isinstance(client, (glide_sync.GlideClient, glide_sync.GlideClusterClient)):
             return GlideAdapter(client)
-    # Capability fallback (see ``matches``): the client's nature decides.
+    # Capability fallback (see ``matches``): the client's nature — and hence
+    # which half of the union reaches which adapter — is decided at runtime
+    # beyond what the static union expresses, so each branch casts to the
+    # adapter's own client union.
     if getattr(client, "is_async", False):
-        return AsyncGlideAdapter(client)
-    return GlideAdapter(client)
+        return AsyncGlideAdapter(cast("GlideAsync | GlideAsyncCluster", client))
+    return GlideAdapter(cast("GlideSync | GlideClusterSync", client))
