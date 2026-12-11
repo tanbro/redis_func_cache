@@ -11,8 +11,7 @@ import importlib.util
 
 import pytest
 
-from redis_func_cache.adapters import resolve, resolve_async, resolve_sync
-from redis_func_cache.adapters import is_async_client, is_sync_client
+from redis_func_cache.adapters import is_async_client, is_sync_client, resolve, resolve_async, resolve_sync
 
 from ._catches import SERVER_URL, bare_async_client, bare_sync_client
 
@@ -44,12 +43,12 @@ def test_unsupported_client_raises_type_error():
         """No client-like methods at all."""
 
     with pytest.raises(TypeError, match="Unsupported client type"):
-        resolve(NotAClient())
+        resolve(NotAClient())  # ty: ignore[invalid-argument-type] # pyright: ignore[reportArgumentType]
 
 
 def test_none_raises_type_error():
     with pytest.raises(TypeError, match="got None"):
-        resolve(None)
+        resolve(None)  # ty: ignore[invalid-argument-type] # pyright: ignore[reportArgumentType]
 
 
 def test_resolve_sync_rejects_async_client():
