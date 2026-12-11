@@ -34,7 +34,9 @@ if sys.version_info >= (3, 13):
 else:
     from typing_extensions import TypeIs
 
-from ..typing import Client
+
+if TYPE_CHECKING:  # pragma: no cover
+    from ..typing import AsyncAdapter, Client, SyncAdapter
 
 __all__ = (
     "CLIENT_ERRORS",
@@ -48,8 +50,6 @@ __all__ = (
 )
 
 if TYPE_CHECKING:  # pragma: no cover
-    from ..typing import AsyncAdapter, SyncAdapter
-
     FamilyMatcher = Callable[[Any], bool]
     FamilyFactory = Callable[[Any], SyncAdapter | AsyncAdapter]
 
