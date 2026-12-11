@@ -17,6 +17,7 @@ import pytest
 from redis.typing import FieldT
 
 from redis_func_cache import RedisFuncCache, lru_t_policy, lru_tr_policy
+from redis_func_cache.adapters import create_sync_adapter
 from redis_func_cache.hashing import PICKLE_MD5_HASHER
 from redis_func_cache.keying import SingleKeying
 from redis_func_cache.policies import Policy
@@ -94,7 +95,7 @@ def test_update_always_admitted():
         client.zadd(index_key, {member: 0})
         client.hset(value_key, member, b"stale")
         cache.policy.put(
-            client,
+            create_sync_adapter(client),
             cache.prefix,
             cache.name,
             fn,

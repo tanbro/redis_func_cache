@@ -41,9 +41,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from .fingerprint import hash_fingerprint
+from .fingerprint import b64digest, hash_fingerprint
 from .typing import HashValue
-from .utils import b64digest
 
 if TYPE_CHECKING:  # pragma: no cover
     from .typing import HashObjectProto

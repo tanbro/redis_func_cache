@@ -1,6 +1,7 @@
 import pytest
 
 from redis_func_cache import RedisFuncCache, lru_policy
+from redis_func_cache.adapters import create_sync_adapter
 from redis_func_cache.policies.fifo import fifo_policy, fifo_t_policy
 from redis_func_cache.policies.lfu import lfu_policy
 from redis_func_cache.policies.lru import lru_multiple_policy, lru_t_policy
@@ -250,7 +251,7 @@ def test_mru_eviction_direction():
     assert client.zscore(index_key, hash_0) is not None  # 0（最旧）仍在
     assert client.zscore(index_key, hash_1) is None  # 1（最近写入）已被驱逐
 
-    cache.policy.purge_all_pairs(client, cache.prefix, cache.name)
+    cache.policy.purge_all_pairs(create_sync_adapter(client), cache.prefix, cache.name)
 
 
 def test_maxsize_shrink_mass_eviction():
@@ -285,9 +286,9 @@ def test_maxsize_shrink_mass_eviction():
 
     assert client.zcard(index_key) == 10
     assert client.hlen(hmap_key) == 10
-    assert cache.policy.get_size(client, cache.prefix, cache.name) == 10
+    assert cache.policy.get_size(create_sync_adapter(client), cache.prefix, cache.name) == 10
 
-    cache.policy.purge_all_pairs(client, cache.prefix, cache.name)
+    cache.policy.purge_all_pairs(create_sync_adapter(client), cache.prefix, cache.name)
 
 
 def test_cache_data_consistency():
@@ -346,7 +347,7 @@ def test_rr_eviction_count_consistency():
         assert member in written  # 索引成员来自写入集合（无幽灵）
         assert client.hexists(hmap_key, member)  # 每个成员有对应字段（无孤儿）
 
-    cache.policy.purge_all_pairs(client, cache.prefix, cache.name)
+    cache.policy.purge_all_pairs(create_sync_adapter(client), cache.prefix, cache.name)
 
 
 def test_lru_t_eviction_direction():
@@ -371,7 +372,7 @@ def test_lru_t_eviction_direction():
     assert client.zscore(index_key, hash_0) is not None
     assert client.zscore(index_key, hash_1) is None
 
-    cache.policy.purge_all_pairs(client, cache.prefix, cache.name)
+    cache.policy.purge_all_pairs(create_sync_adapter(client), cache.prefix, cache.name)
 
 
 def test_fifo_t_eviction_direction():
@@ -397,7 +398,7 @@ def test_fifo_t_eviction_direction():
     assert client.zscore(index_key, hash_0) is None
     assert client.zscore(index_key, hash_1) is not None
 
-    cache.policy.purge_all_pairs(client, cache.prefix, cache.name)
+    cache.policy.purge_all_pairs(create_sync_adapter(client), cache.prefix, cache.name)
 
 
 def test_lru_multiple_eviction_direction():
@@ -422,7 +423,7 @@ def test_lru_multiple_eviction_direction():
     assert client.zscore(index_key, hash_0) is not None
     assert client.zscore(index_key, hash_1) is None
 
-    cache.policy.purge_all_pairs(client, cache.prefix, cache.name)
+    cache.policy.purge_all_pairs(create_sync_adapter(client), cache.prefix, cache.name)
 
 
 def test_lfu_put_update_counts_request():
@@ -447,7 +448,7 @@ def test_lfu_put_update_counts_request():
         member = member.encode() if isinstance(member, str) else member
 
         cache.policy.put(
-            client,
+            create_sync_adapter(client),
             cache.prefix,
             cache.name,
             fn,
@@ -463,7 +464,7 @@ def test_lfu_put_update_counts_request():
         assert float(score) == 1.0
 
         cache.policy.put(
-            client,
+            create_sync_adapter(client),
             cache.prefix,
             cache.name,
             fn,

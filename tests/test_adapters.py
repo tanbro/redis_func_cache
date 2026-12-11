@@ -1,4 +1,4 @@
-"""Adapter resolution: family detection, memoization, and rejection.
+"""Adapter resolution: family detection, rejection, and ownership.
 
 These tests run without a live server — resolution is a local operation. The
 valkey family is exercised when its extra is installed (it is, with
@@ -7,11 +7,21 @@ minimal ``redis``-only install still validates the core behavior.
 """
 
 import asyncio
+import gc
 import importlib.util
+import weakref
 
 import pytest
 
-from redis_func_cache.adapters import is_async_client, is_sync_client, resolve, resolve_async, resolve_sync
+from redis_func_cache import RedisFuncCache
+from redis_func_cache.adapters import (
+    create_adapter,
+    create_async_adapter,
+    create_sync_adapter,
+    is_async_client,
+    is_sync_client,
+)
+from redis_func_cache.policies.lru import lru_t_policy
 
 from ._catches import SERVER_URL, bare_async_client, bare_sync_client
 
@@ -19,23 +29,51 @@ has_valkey = importlib.util.find_spec("valkey") is not None
 has_glide = importlib.util.find_spec("glide") is not None and importlib.util.find_spec("glide_sync") is not None
 
 
-def test_bare_sync_client_resolves_to_sync_backend():
+def test_bare_sync_client_creates_sync_adapter():
     client = bare_sync_client()
-    adapter = resolve(client)
+    adapter = create_adapter(client)
     assert adapter.is_async is False
 
 
-def test_bare_async_client_resolves_to_async_backend():
+def test_bare_async_client_creates_async_adapter():
     client = bare_async_client()
-    adapter = resolve(client)
+    adapter = create_adapter(client)
     assert adapter.is_async is True
 
 
-def test_resolution_is_memoized_per_client_instance():
+def test_construction_is_pure_per_call():
+    # Construction is a pure function: the cache facade owns the returned
+    # adapter, so nothing here memoizes.
     client = bare_sync_client()
-    assert resolve(client) is resolve(client)
+    assert create_adapter(client) is not create_adapter(client)
     other = bare_sync_client()
-    assert resolve(client) is not resolve(other)
+    assert create_adapter(client) is not create_adapter(other)
+
+
+def test_cache_owns_adapter_for_fixed_client():
+    # Fixed-client mode: the cache creates the adapter once per nature and
+    # holds it for its own lifetime.
+    client = bare_sync_client()
+    cache = RedisFuncCache(__name__, lru_t_policy, client=client)
+    assert cache._create_sync_adapter() is cache._create_sync_adapter()
+
+
+def test_dropped_cache_and_client_are_collected():
+    # Regression: no module-level registry may keep the client — and through
+    # it the adapter and its scripts — alive after the cache is gone. The
+    # adapter's owner is the cache; the chain cache → adapter → client must
+    # collapse as soon as the cache becomes unreachable.
+    client = bare_sync_client()
+    client_wref = weakref.ref(client)
+    cache = RedisFuncCache(__name__, lru_t_policy, client=client)
+    cache_wref = weakref.ref(cache)
+    adapter = cache._create_sync_adapter()
+    adapter_wref = weakref.ref(adapter)
+    del cache, client, adapter
+    gc.collect()
+    assert client_wref() is None
+    assert adapter_wref() is None
+    assert cache_wref() is None
 
 
 def test_unsupported_client_raises_type_error():
@@ -43,30 +81,24 @@ def test_unsupported_client_raises_type_error():
         """No client-like methods at all."""
 
     with pytest.raises(TypeError, match="Unsupported client type"):
-        resolve(NotAClient())  # ty: ignore[invalid-argument-type] # pyright: ignore[reportArgumentType]
+        create_adapter(NotAClient())  # ty: ignore[invalid-argument-type] # pyright: ignore[reportArgumentType]
 
 
 def test_none_raises_type_error():
     with pytest.raises(TypeError, match="got None"):
-        resolve(None)  # ty: ignore[invalid-argument-type] # pyright: ignore[reportArgumentType]
+        create_adapter(None)  # ty: ignore[invalid-argument-type] # pyright: ignore[reportArgumentType]
 
 
-def test_resolve_sync_rejects_async_client():
+def test_create_sync_adapter_rejects_async_client():
     client = bare_async_client()
     with pytest.raises(TypeError, match="Expected a synchronous redis client, got "):
-        resolve_sync(client)
+        create_sync_adapter(client)
 
 
-def test_resolve_sync_custom_reason():
-    client = bare_async_client()
-    with pytest.raises(TypeError, match="The sync execution path requires a synchronous redis client, got "):
-        resolve_sync(client, reason="The sync execution path requires a synchronous redis client")
-
-
-def test_resolve_async_rejects_sync_client():
+def test_create_async_adapter_rejects_sync_client():
     client = bare_sync_client()
     with pytest.raises(TypeError, match="Expected an asynchronous redis client, got "):
-        resolve_async(client)
+        create_async_adapter(client)
 
 
 def test_capability_guards_agree_with_resolution():
@@ -87,21 +119,19 @@ def test_capability_guard_raises_for_unresolvable_object():
 
 
 @pytest.mark.skipif(not has_valkey, reason="valkey extra is not installed")
-def test_valkey_family_resolves_to_its_own_backend():
+def test_valkey_family_creates_its_own_adapter():
     from valkey import Valkey
     from valkey.asyncio import Valkey as AsyncValkey
 
     from redis_func_cache.adapters.valkey import AsyncValkeyAdapter, ValkeyAdapter
 
     sync_client = Valkey()
-    sync_backend = resolve(sync_client)
-    async_backend = resolve(AsyncValkey())
+    sync_backend = create_adapter(sync_client)
+    async_backend = create_adapter(AsyncValkey())
     assert type(sync_backend) is ValkeyAdapter
     assert sync_backend.is_async is False
     assert type(async_backend) is AsyncValkeyAdapter
     assert async_backend.is_async is True
-    # The memoization map is shared across families: same instance, same adapter.
-    assert resolve(sync_client) is sync_backend
 
 
 @pytest.mark.skipif(not has_valkey, reason="valkey extra is not installed")
@@ -111,7 +141,7 @@ def test_valkey_backend_passthrough_calls(mocker):
 
     client = mocker.MagicMock()
     adapter = ValkeyAdapter(client)
-    adapter.register_script("return 1")
+    adapter.run_script("return 1", keys=(), args=())
     client.register_script.assert_called_once_with("return 1")
     adapter.scan_iter(match="a:*")
     client.scan_iter.assert_called_once_with(match="a:*")
@@ -126,7 +156,7 @@ def test_valkey_backend_passthrough_calls(mocker):
 
 
 @pytest.mark.skipif(not has_glide, reason="glide extra is not installed")
-def test_glide_family_resolves_to_its_own_backend():
+def test_glide_family_creates_its_own_adapter():
 
     from glide import GlideClient
     from glide_sync import GlideClient as SyncGlideClient
@@ -137,13 +167,12 @@ def test_glide_family_resolves_to_its_own_backend():
     # yields a hollow instance (NULL native pointer).
     sync_client = SyncGlideClient.create(_glide_sync_config(lazy=True))
     async_client = asyncio.run(GlideClient.create(_glide_async_config(lazy=True)))
-    sync_backend = resolve(sync_client)
-    async_backend = resolve(async_client)
+    sync_backend = create_adapter(sync_client)
+    async_backend = create_adapter(async_client)
     assert type(sync_backend) is GlideAdapter
     assert sync_backend.is_async is False
     assert type(async_backend) is AsyncGlideAdapter
     assert async_backend.is_async is True
-    assert resolve(sync_client) is sync_backend
     sync_client.close()
     closed = async_client.close()
     if asyncio.iscoroutine(closed):
@@ -157,8 +186,7 @@ def test_glide_backend_shape_adaptation(mocker):
 
     client = mocker.MagicMock()
     adapter = GlideAdapter(client)
-    script = adapter.register_script("return 1")
-    script(keys=("k",), args=(1,))
+    adapter.run_script("return 1", keys=("k",), args=(1,))
     called_script, called_kwargs = client.invoke_script.call_args.args[0], client.invoke_script.call_args.kwargs
     # int ARGV entries are encoded the way redis-py's encoder does
     assert called_kwargs == {"keys": ["k"], "args": [b"1"]}

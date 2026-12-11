@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 
 from redis_func_cache import RedisFuncCache, lru_policy
+from redis_func_cache.adapters import create_async_adapter, create_sync_adapter
 from redis_func_cache.policies.hyperbolic import hyperbolic_policy
 from redis_func_cache.policies.lru import lru_multiple_policy
 from redis_func_cache.policies.rr import rr_policy
@@ -219,7 +220,7 @@ def test_field_ttl_expiry_lazy_cleanup_on_miss(policy):
         assert _index_size(client, index_key) == 0
         assert client.hlen(hmap_key) == 0
 
-    cache.policy.purge_all_pairs(client, cache.prefix, cache.name)
+    cache.policy.purge_all_pairs(create_sync_adapter(client), cache.prefix, cache.name)
 
 
 @pytest.mark.parametrize("policy", [lru_policy, rr_policy], ids=["lru", "rr"])
@@ -249,7 +250,7 @@ def test_field_ttl_expiry_vacuum_collects(policy):
     assert _index_size(client, index_key) == 1
     assert client.hlen(hmap_key) == 1
 
-    cache.policy.purge_all_pairs(client, cache.prefix, cache.name)
+    cache.policy.purge_all_pairs(create_sync_adapter(client), cache.prefix, cache.name)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -280,7 +281,7 @@ async def test_async_field_ttl_expiry_lazy_cleanup_on_miss(policy):
         assert await _aindex_size(client, index_key) == 0
         assert await client.hlen(hmap_key) == 0
 
-    await cache.policy.apurge_all_pairs(client, cache.prefix, cache.name)
+    await cache.policy.apurge_all_pairs(create_async_adapter(client), cache.prefix, cache.name)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -308,7 +309,7 @@ async def test_async_field_ttl_expiry_vacuum_collects(policy):
     assert await decorated("a") == "a"
     assert await _aindex_size(client, index_key) == 1
 
-    await cache.policy.apurge_all_pairs(client, cache.prefix, cache.name)
+    await cache.policy.apurge_all_pairs(create_async_adapter(client), cache.prefix, cache.name)
 
 
 def test_vacuum_reclaims_orphan_metadata_field():

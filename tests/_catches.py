@@ -157,19 +157,9 @@ class _GlideSyncCompat:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._client, name)
 
-    # glide-shaped contract passthroughs (used by the glide adapter).
-    # The glide_sync binding has no register_script: wrap a Script object and
-    # expose the invoke_script-callable shape the adapter expects.
-    def register_script(self, script: Any) -> Any:
-        from glide_sync import Script as _SyncScript
-
-        script_obj = _SyncScript(script)
-
-        def _invoke(keys: Any = None, args: Any = None) -> Any:
-            return self._client.invoke_script(script_obj, keys=list(keys or []), args=_glide_encode_args(args or []))
-
-        return _invoke
-
+    # glide-shaped contract passthroughs (used by the glide adapter's
+    # run_script, which invokes the script text in one call — the glide_sync
+    # binding has no registration step).
     def invoke_script(self, script: Any, keys: Any = None, args: Any = None) -> Any:
         return self._client.invoke_script(script, keys=keys, args=args)
 
@@ -259,19 +249,7 @@ class _GlideAsyncCompat:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._client, name)
 
-    # glide-shaped contract passthroughs (used by the glide adapter)
-    def register_script(self, script: Any) -> Any:
-        import glide
-
-        script_obj = glide.Script(script)
-
-        async def _invoke(keys: Any = None, args: Any = None) -> Any:
-            return await self._client.invoke_script(
-                script_obj, keys=list(keys or []), args=_glide_encode_args(args or [])
-            )
-
-        return _invoke
-
+    # glide-shaped contract passthroughs (used by the glide adapter's run_script)
     def invoke_script(self, script: Any, keys: Any = None, args: Any = None) -> Any:
         return self._client.invoke_script(script, keys=keys, args=args)
 
@@ -335,19 +313,6 @@ class _GlideAsyncCompat:
 
     async def zadd(self, key: Any, mapping: Any, **kwargs: Any) -> Any:
         return await self._client.zadd(key, mapping, **kwargs)
-
-
-def _glide_encode_args(args: Any) -> list[Any]:
-    """Encode script ARGV entries like redis-py's encoder (ints via repr)."""
-    out: list[Any] = []
-    for arg in args:
-        if isinstance(arg, (str, bytes, bytearray, memoryview)):
-            out.append(arg)
-        elif isinstance(arg, (int, float)) and not isinstance(arg, bool):
-            out.append(repr(arg).encode())
-        else:
-            raise TypeError(f"Unsupported script argument type: {type(arg).__name__}")
-    return out
 
 
 def _load_family() -> dict[str, Any]:

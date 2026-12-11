@@ -3,7 +3,7 @@ from random import randint
 import pytest
 
 from redis_func_cache import RedisFuncCache, lru_policy, lru_t_policy
-from redis_func_cache.utils import calculate_callable_fullname, get_callable_bytecode
+from redis_func_cache.fingerprint import calculate_callable_fullname, get_callable_bytecode
 
 from ._catches import CACHES, MAXSIZE, MULTI_CACHES, redis_factory
 from ._mocks import patch_object

@@ -56,7 +56,7 @@ Every process and machine behind your application now shares this one cache. To 
 
 The [`RedisFuncCache`][] executes a decorated function with specified arguments and caches its result. Here's a breakdown of the steps:
 
-1. **Initialize Scripts**: Register the policy's two Lua scripts (cache hit and update) against the Redis client, cached per client.
+1. **Build the Adapter**: Wrap the supplied client into the family-matching adapter — once per client for a fixed client, per call with a `factory`; the per-client script invocation state is memoized inside the adapter.
 1. **Locate the Call**: Compute the call identity — key pair and hash value — once; the same identity is shared by the handler context and the get/put script invocation.
 1. **Attempt Cache Retrieval**: Attempt to retrieve a cached result. If a cache hit occurs, deserialize and return the cached result.
 1. **Execute User Function**: If no cache hit occurs, execute the decorated function with the provided arguments and keyword arguments.
@@ -99,7 +99,7 @@ The supported client libraries, their server-version requirements and how the li
 
 Every cache read/write is a **single Lua script executed atomically** by the [Redis][] server — safe under high concurrency with no extra locking. On [Redis][] Cluster, atomicity holds as well: the cluster policies pin each cache's two keys to one hash slot on the same node.
 
-The cache issues these scripts through the [redis-py][] client you supply (directly or via a `factory`); it does not manage connections itself. Client thread safety, event-loop affinity and fork behavior are defined by redis-py — prefer the **factory and pool** pattern (lightweight clients sharing one pre-configured pool):
+The cache issues these scripts through the client you supply (directly or via a `factory`) — redis-py, valkey-py or valkey-glide, see [Client Libraries](docs/usage/client-libraries.md); it does not manage connections itself. Client thread safety, event-loop affinity and fork behavior are defined by redis-py — prefer the **factory and pool** pattern (lightweight clients sharing one pre-configured pool):
 
 ```python
 redis_pool = redis.ConnectionPool(...)  # Use a pool, not a single client

@@ -10,7 +10,7 @@ from inspect import BoundArguments, Parameter, iscoroutinefunction, signature
 from logging import getLogger
 from typing import TYPE_CHECKING, Any, Generic, cast
 
-from .adapters import CLIENT_ERRORS, resolve_async, resolve_sync
+from .adapters import CLIENT_ERRORS, create_async_adapter, create_sync_adapter
 from .constants import DEFAULT_MAXSIZE, DEFAULT_PREFIX, DEFAULT_TTL
 from .exceptions import CacheMissError
 from .handler import HandlerContext
@@ -27,7 +27,7 @@ from .typing import CallableT, ClientT, Encodable, Encoded, HashValue
 
 if TYPE_CHECKING:  # pragma: no cover
     from .handler import HandlerProtocol
-    from .typing import AsyncClient, Key, SyncClient
+    from .typing import AsyncAdapter, AsyncClient, Client, Key, SyncAdapter, SyncClient
 
 
 __all__ = ("RedisFuncCache",)
@@ -318,6 +318,14 @@ class RedisFuncCache(Generic[ClientT]):
             self._client_instance = client
         else:
             raise RuntimeError("Either `client` or `factory` must be provided.")
+        # Adapters owned by this cache (fixed-client mode only). The cache is
+        # the adapter's owner: it holds it for the lifetime of its client, so
+        # creation happens once per nature instead of per operation, and no
+        # module-level registry keeps adapters (and through them, clients)
+        # alive behind the user's back. Factory mode never caches: every call
+        # may receive a different client.
+        self._sync_adapter: SyncAdapter | None = None
+        self._async_adapter: AsyncAdapter | None = None
         # other arguments
         self.serializer = serializer
         self._handler = handler
@@ -449,6 +457,33 @@ class RedisFuncCache(Generic[ClientT]):
         if self._client_instance:
             return self._client_instance
         raise RuntimeError("No redis client or factory provided.")
+
+    def _create_sync_adapter(self, client: Client | None = None) -> SyncAdapter:
+        """Return the synchronous adapter for the client to work with.
+
+        Args:
+            client: The client to build the adapter for, or :data:`None` to
+                use the cache's own client (from :meth:`get_client`).
+
+        Fixed-client mode creates the adapter once and caches it on the cache
+        — the cache owns it for the lifetime of its client. Factory mode
+        never caches: every call may receive a different client, so each call
+        builds fresh. Maintenance methods may still pass a foreign client,
+        which is built per call as well.
+        """
+        if client is None and self._client_instance is not None:
+            if self._sync_adapter is None:
+                self._sync_adapter = create_sync_adapter(self._client_instance)
+            return self._sync_adapter
+        return create_sync_adapter(self.get_client() if client is None else client)
+
+    def _create_async_adapter(self, client: Client | None = None) -> AsyncAdapter:
+        """Async counterpart of :meth:`_create_sync_adapter`; see it for the caching semantics."""
+        if client is None and self._client_instance is not None:
+            if self._async_adapter is None:
+                self._async_adapter = create_async_adapter(self._client_instance)
+            return self._async_adapter
+        return create_async_adapter(self.get_client() if client is None else client)
 
     def serialize(self, value: Any, serializer: SerializerT | None = None) -> bytes:
         """Serialize the return value of the decorated function.
@@ -632,8 +667,7 @@ class RedisFuncCache(Generic[ClientT]):
         stats = self._stats.get()
         if ignore_backend_errors is None:
             ignore_backend_errors = self.ignore_backend_errors
-        client = self.get_client()
-        adapter = resolve_sync(client, reason="The sync execution path requires a synchronous redis client")
+        adapter = self._create_sync_adapter()
         if stats:
             stats.count += 1
         handler = self._handler if handler is None else handler
@@ -763,8 +797,7 @@ class RedisFuncCache(Generic[ClientT]):
         stats = self._stats.get()
         if ignore_backend_errors is None:
             ignore_backend_errors = self.ignore_backend_errors
-        client = self.get_client()
-        adapter = resolve_async(client, reason="The async execution path requires an asynchronous redis client")
+        adapter = self._create_async_adapter()
         if stats:
             stats.count += 1
         handler = handler if handler is not None else self._handler
@@ -1254,7 +1287,7 @@ class RedisFuncCache(Generic[ClientT]):
 
         .. versionadded:: 1.0
         """
-        adapter = resolve_sync(self.get_client() if client is None else client)
+        adapter = self._create_sync_adapter(client)
         return self.policy.purge_all_pairs(adapter, self.prefix, self.name, batch_size)
 
     async def apurge(self, batch_size: int = 500, client: AsyncClient | None = None) -> int:
@@ -1262,7 +1295,7 @@ class RedisFuncCache(Generic[ClientT]):
 
         .. versionadded:: 1.0
         """
-        adapter = resolve_async(self.get_client() if client is None else client)
+        adapter = self._create_async_adapter(client)
         return await self.policy.apurge_all_pairs(adapter, self.prefix, self.name, batch_size)
 
     def get_size(self, client: SyncClient | None = None) -> int:
@@ -1281,7 +1314,7 @@ class RedisFuncCache(Generic[ClientT]):
 
         .. versionadded:: 1.0
         """
-        adapter = resolve_sync(self.get_client() if client is None else client)
+        adapter = self._create_sync_adapter(client)
         return self.policy.get_size(adapter, self.prefix, self.name)
 
     async def aget_size(self, client: AsyncClient | None = None) -> int:
@@ -1289,7 +1322,7 @@ class RedisFuncCache(Generic[ClientT]):
 
         .. versionadded:: 1.0
         """
-        adapter = resolve_async(self.get_client() if client is None else client)
+        adapter = self._create_async_adapter(client)
         return await self.policy.aget_size(adapter, self.prefix, self.name)
 
     def vacuum(self, batch_size: int = 500, client: SyncClient | None = None) -> int:
@@ -1309,7 +1342,7 @@ class RedisFuncCache(Generic[ClientT]):
 
         .. versionadded:: 1.0
         """
-        adapter = resolve_sync(self.get_client() if client is None else client)
+        adapter = self._create_sync_adapter(client)
         return self.policy.vacuum_all_pairs(adapter, self.prefix, self.name, batch_size)
 
     async def avacuum(self, batch_size: int = 500, client: AsyncClient | None = None) -> int:
@@ -1317,5 +1350,5 @@ class RedisFuncCache(Generic[ClientT]):
 
         .. versionadded:: 1.0
         """
-        adapter = resolve_async(self.get_client() if client is None else client)
+        adapter = self._create_async_adapter(client)
         return await self.policy.avacuum_all_pairs(adapter, self.prefix, self.name, batch_size)

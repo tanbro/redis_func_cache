@@ -12,16 +12,83 @@ data must operate on ``copy()`` and never on the cached object itself.
 from __future__ import annotations
 
 import hashlib
+import types
+from base64 import b64encode
 from collections.abc import Callable
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-from .utils import calculate_callable_fullname, get_callable_bytecode
-
 if TYPE_CHECKING:  # pragma: no cover
     from .typing import HashObjectProto
 
-__all__ = ("MAX_FINGERPRINT_HASH_ENTRIES", "hash_fingerprint")
+__all__ = (
+    "MAX_FINGERPRINT_HASH_ENTRIES",
+    "b64digest",
+    "calculate_callable_fullname",
+    "get_callable_bytecode",
+    "hash_fingerprint",
+)
+
+
+def b64digest(x: HashObjectProto) -> bytes:
+    """Convert hash digest to base64 string.
+
+    Args:
+        x: The hash object.
+
+    Returns:
+        The base64 encoded digest of the hash object.
+
+    This function takes a hash object (e.g., SHA256, MD5, etc.) and returns its digest,
+    encoded in Base64 format, with `"="` paddings stripped.
+
+    It is useful when you need to represent a hash value in a compact and readable format.
+    """
+    return b64encode(x.digest()).rstrip(b"=")
+
+
+@lru_cache
+def calculate_callable_fullname(val: Callable) -> str:
+    if not callable(val):
+        raise TypeError("object must be callable")
+    if isinstance(val, staticmethod):
+        val = val.__func__
+    if isinstance(val, types.FunctionType):
+        module, qualname = val.__module__, val.__qualname__
+    elif isinstance(val, types.MethodType) and isinstance(val.__self__, type):
+        func = val.__func__
+        if not isinstance(func, types.FunctionType):
+            raise TypeError(f"Unsupported method {val!r}")
+        module = func.__module__
+        qualname = f"{val.__self__.__qualname__}.{func.__name__}"
+    else:
+        raise TypeError(
+            f"Can not calculate a stable cross-process hash for {type(val).__name__}. "
+            "Only functions, static methods and class methods are supported. "
+            "Wrap it in a plain function, or use excludes/excludes_positional for methods."
+        )
+    return f"{module}:{qualname}"
+
+
+@lru_cache
+def get_callable_bytecode(val: Callable) -> bytes:
+    """Retrieve the bytecode of the given callable object.
+
+    Args:
+        obj: The function to retrieve bytecode from.
+
+    Returns:
+        The bytecode of the function, or `b""` if the function has no `__code__` attribute.
+    """
+    if not callable(val):
+        raise TypeError("object must be callable")
+    if isinstance(val, staticmethod):
+        val = val.__func__
+    # Function objects have a `__code__` attribute, but not all callable objects are functions
+    try:
+        return val.__code__.co_code  # type: ignore
+    except AttributeError:
+        return b""
 
 
 MAX_FINGERPRINT_HASH_ENTRIES = 1024

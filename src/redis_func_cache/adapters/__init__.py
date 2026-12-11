@@ -1,22 +1,24 @@
 """Adapters: the single seam between the library core and client libraries.
 
-Every client the user supplies is resolved exactly once, at the cache facade
-boundary, into a :class:`~redis_func_cache.typing.SyncAdapter` /
+Every client the user supplies is built into a
+:class:`~redis_func_cache.typing.SyncAdapter` /
 :class:`~redis_func_cache.typing.AsyncAdapter` — the object the rest of
 the library (policies, keying, scripts) talks to. The core never imports a
 client library at runtime; only the adapter modules do, and each one is
-optional: a family participates in resolution only if its client library is
+optional: a family participates in construction only if its client library is
 installed.
 
-Resolution is memoized per client instance (``WeakKeyDictionary``), so
-adapters — and the script objects registered through them — stay stable for
-the lifetime of the client, matching the per-client script caching contract.
+Construction is a pure function: the **cache facade owns the created
+adapter**, holding it for the lifetime of its client (fixed-client mode
+creates once; the ``factory`` mode creates per call, since each call may
+receive a different client). No module-level registry keeps adapters — and
+through them, clients — alive behind the user's back.
 
 This package also answers the runtime questions about a client: which family
-it belongs to (``resolve``), its nature — sync or async — both for adapters
-(``is_sync_adapter`` / ``is_async_adapter``) and for raw, duck-typed clients
-(``is_sync_client`` / ``is_async_client``), and which error base classes the
-installed families raise (``CLIENT_ERRORS``).
+it belongs to (``create_adapter``), its nature — sync or async — both for
+adapters (``is_sync_adapter`` / ``is_async_adapter``) and for raw, duck-typed
+clients (``is_sync_client`` / ``is_async_client``), and which error base
+classes the installed families raise (``CLIENT_ERRORS``).
 
 .. versionadded:: 1.1
 """
@@ -27,7 +29,6 @@ import sys
 from collections.abc import Callable
 from inspect import iscoroutinefunction
 from typing import TYPE_CHECKING, Any, TypeGuard
-from weakref import WeakKeyDictionary
 
 if sys.version_info >= (3, 13):
     from typing import TypeIs
@@ -40,13 +41,13 @@ if TYPE_CHECKING:  # pragma: no cover
 
 __all__ = (
     "CLIENT_ERRORS",
+    "create_adapter",
+    "create_async_adapter",
+    "create_sync_adapter",
     "is_async_adapter",
     "is_async_client",
     "is_sync_adapter",
     "is_sync_client",
-    "resolve",
-    "resolve_async",
-    "resolve_sync",
 )
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -60,7 +61,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 def is_sync_adapter(adapter: SyncAdapter | AsyncAdapter) -> TypeIs[SyncAdapter]:
-    """Return ``True`` if the resolved adapter is synchronous.
+    """Return ``True`` if the created adapter is synchronous.
 
     Unlike :func:`is_sync_client` — a capability probe
     over duck-typed foreign objects that deliberately narrows nothing — the
@@ -197,18 +198,11 @@ def _unsupported_message(client: object) -> str:
     )
 
 
-# --- resolution ----------------------------------------------------------------
-
-_ADAPTERS: WeakKeyDictionary[Any, SyncAdapter | AsyncAdapter] = WeakKeyDictionary()
-"""Memoizes the adapter built for each client instance.
-
-Keyed weakly so adapters never outlive the client they wrap — the same
-lifetime contract the per-client script caches follow.
-"""
+# --- construction ---------------------------------------------------------------
 
 
-def resolve(client: Client) -> SyncAdapter | AsyncAdapter:
-    """Resolve a user-supplied client into the family-matching adapter.
+def create_adapter(client: Client) -> SyncAdapter | AsyncAdapter:
+    """Create the family-matching adapter for a user-supplied client.
 
     Args:
         client: A client instance of a supported family (redis-py, and with
@@ -216,53 +210,41 @@ def resolve(client: Client) -> SyncAdapter | AsyncAdapter:
             async clients are detected from the instance itself.
 
     Returns:
-        The adapter implementing the library's IO contract. The same client
-        instance always yields the same adapter object.
+        The adapter implementing the library's IO contract.
 
     Raises:
         TypeError: If ``client`` belongs to no supported family (e.g. its
-            client library is not installed), or if the client cannot be
-            weak-referenced or hashed.
+            client library is not installed).
     """
     if client is None:
         raise TypeError("The cache requires a client instance, got None")
-    adapter = _ADAPTERS.get(client)
-    if adapter is None:
-        for _, matches, factory in _FAMILIES:
-            if matches(client):
-                adapter = factory(client)
-                _ADAPTERS[client] = adapter
-                break
-        else:
-            raise TypeError(_unsupported_message(client))
-    return adapter
+    for _, matches, factory in _FAMILIES:
+        if matches(client):
+            return factory(client)
+    raise TypeError(_unsupported_message(client))
 
 
-def resolve_sync(client: Client, *, reason: str = "Expected a synchronous redis client") -> SyncAdapter:
-    """Resolve a client and require it to be synchronous.
+def create_sync_adapter(client: Client) -> SyncAdapter:
+    """Create the adapter for ``client`` and require it to be synchronous.
 
     Args:
         client: A client instance of a supported family.
-        reason: The first part of the ``TypeError`` message when the client
-            turns out to be asynchronous; call sites that must name their
-            execution path pass a more specific phrase.
 
     Returns:
         The synchronous adapter for ``client``.
 
     Raises:
-        TypeError: If the client is asynchronous, unsupported, or cannot be
-            weak-referenced or hashed.
+        TypeError: If the client is asynchronous or unsupported.
     """
-    adapter = resolve(client)
+    adapter = create_adapter(client)
     if not is_sync_adapter(adapter):
-        raise TypeError(f"{reason}, got {type(client).__name__}")
+        raise TypeError(f"Expected a synchronous redis client, got {type(client).__name__}")
     return adapter
 
 
-def resolve_async(client: Client, *, reason: str = "Expected an asynchronous redis client") -> AsyncAdapter:
-    """Async counterpart of :func:`resolve_sync`; see it for the semantics."""
-    adapter = resolve(client)
+def create_async_adapter(client: Client) -> AsyncAdapter:
+    """Async counterpart of :func:`create_sync_adapter`; see it for the semantics."""
+    adapter = create_adapter(client)
     if not is_async_adapter(adapter):
-        raise TypeError(f"{reason}, got {type(client).__name__}")
+        raise TypeError(f"Expected an asynchronous redis client, got {type(client).__name__}")
     return adapter

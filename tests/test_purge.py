@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 
 from redis_func_cache import RedisFuncCache, lru_policy
+from redis_func_cache.adapters import create_async_adapter, create_sync_adapter
 from redis_func_cache.policies.lru import lru_multiple_policy
 
 from ._catches import async_redis_pool_factory, fresh_sync_client, redis_factory
@@ -120,14 +121,14 @@ def test_purge_one_pair():
     cache.decorate(echo_b)("b")
 
     pair_a = cache.policy.calc_key_pair(cache.prefix, cache.name, echo_a)
-    assert cache.policy.purge_one_pair(client, *pair_a) == 2
+    assert cache.policy.purge_one_pair(create_sync_adapter(client), *pair_a) == 2
     assert sum(client.exists(k) for k in pair_a) == 0
 
     pair_b = cache.policy.calc_key_pair(cache.prefix, cache.name, echo_b)
     assert sum(client.exists(k) for k in pair_b) == 2  # 另一个函数的键对完好
 
     # 删除不存在的键对返回 0
-    assert cache.policy.purge_one_pair(client, *pair_a) == 0
+    assert cache.policy.purge_one_pair(create_sync_adapter(client), *pair_a) == 0
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -143,6 +144,6 @@ async def test_apurge_one_pair():
     assert await decorated("a") == "a"
 
     pair = cache.policy.calc_key_pair(cache.prefix, cache.name, echo)
-    assert await cache.policy.apurge_one_pair(client, *pair) == 2
+    assert await cache.policy.apurge_one_pair(create_async_adapter(client), *pair) == 2
     assert sum([await client.exists(k) for k in pair]) == 0
-    assert await cache.policy.apurge_one_pair(client, *pair) == 0
+    assert await cache.policy.apurge_one_pair(create_async_adapter(client), *pair) == 0

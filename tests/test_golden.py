@@ -23,10 +23,9 @@ from typing import Any
 
 import pytest
 
-from redis_func_cache.fingerprint import hash_fingerprint
+from redis_func_cache.fingerprint import b64digest, calculate_callable_fullname, get_callable_bytecode, hash_fingerprint
 from redis_func_cache.policies import Policy
 from redis_func_cache.scripts import build_get_args, build_put_args
-from redis_func_cache.utils import b64digest, calculate_callable_fullname, get_callable_bytecode
 
 from ._golden_fns import fn_a, fn_b
 
@@ -59,24 +58,16 @@ def _policies() -> list[tuple[str, Policy]]:
     return out
 
 
-class _RecordScript:
-    """Stands in for a registered redis Script, recording keys and args."""
+class _RecordingAdapter:
+    """Stands in for an adapter, recording each run_script call's keys and args."""
 
     def __init__(self, calls: list[dict[str, Any]]) -> None:
         self._calls = calls
 
-    def __call__(self, keys=None, args=None, client=None):
+    def run_script(self, script, *, keys=None, args=None):
         assert keys is not None
         assert args is not None
-        self._calls.append({"keys": list(keys), "args": list(args)})
-
-
-class _RecordingClient:
-    def __init__(self, calls: list[dict[str, Any]]) -> None:
-        self._calls = calls
-
-    def register_script(self, script):
-        return _RecordScript(self._calls)
+        self._calls.append({"script": script, "keys": list(keys), "args": list(args)})
 
 
 @pytest.mark.parametrize("policy", _policies(), ids=lambda p: p[0])
@@ -138,7 +129,7 @@ class TestGoldenArgvLayout:
         name, policy = policy
         calls: list[dict[str, Any]] = []  # type: ignore[annotation-unchecked]
         policy.put(
-            _RecordingClient(calls), PREFIX, NAME, fn_a, ARGS, KWDS, value="v", maxsize=10, update_ttl=True, ttl=60
+            _RecordingAdapter(calls), PREFIX, NAME, fn_a, ARGS, KWDS, value="v", maxsize=10, update_ttl=True, ttl=60
         )
         expected_ext = GOLDEN[name]["ext_args"]
         args = calls[0]["args"]

@@ -111,7 +111,7 @@ cache.purge()  # drop every structure this cache owns (each function's ZSET + HA
 
 - `cache.purge(batch_size=500)` deletes every key the cache owns and returns the
   number deleted. `cache.apurge()` is the async mirror; the policy-level
-  `cache.policy.purge_all_pairs(adapter, prefix, name)` remains available — the policy-level signature takes the adapter and the key namespace explicitly, while the cache-level `cache.purge()` resolves your client into the adapter and supplies both for you.
+  `cache.policy.purge_all_pairs(adapter, prefix, name)` remains available — the policy-level signature takes the adapter and the key namespace explicitly, while the cache-level `cache.purge()` builds your client into the adapter and supplies both for you.
 - The `batch_size` parameter is new and keyword-friendly; the return value keeps its
   meaning (number of keys removed), so existing callers are unaffected.
 - The optional `client` argument of the cache-level operations is checked statically:

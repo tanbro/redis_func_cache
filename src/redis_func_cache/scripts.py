@@ -1,18 +1,19 @@
 """Scripts: the *declarations* dimension of a policy.
 
 A :class:`Scripts` object declares everything needed to *state* what a policy
-runs against Redis — it does not invoke anything:
+runs against Redis — it is **pure declaration and pure functions**:
 
 - which Lua script files implement the get/put/vacuum operations,
 - which Redis structure the index is (sorted set vs set),
 - any extra ARGV entries the scripts expect (e.g. the MRU flag on ARGV[7]).
 
-Its only actions are :meth:`Scripts.register_scripts` and
-:meth:`Scripts.register_vacuum_script`, which bind the declared files to a
-client. All invocation lives on
-:class:`~redis_func_cache.policies.Policy`, the single entry point to the
-Redis side; the ARGV layout shared by the scripts is encoded by the
-module-level :func:`build_get_args` / :func:`build_put_args` helpers.
+It never touches a client or an adapter: the Lua source texts are read (and
+cached, they are static per declaration) through :meth:`Scripts.read_get_put_scripts`
+and :meth:`Scripts.read_vacuum_script`, and all invocation lives in
+:meth:`~redis_func_cache.policies.Policy` — the single entry point to the
+Redis side, which forwards the text to its per-call adapter's ``run_script``.
+The ARGV layout shared by the scripts is encoded by the module-level
+:func:`build_get_args` / :func:`build_put_args` helpers.
 
 It is one of the three orthogonal components composed into a
 :class:`~redis_func_cache.policies.Policy`:
@@ -23,24 +24,35 @@ It is one of the three orthogonal components composed into a
 
 .. versionchanged:: 1.0
     Replaces the ``mixins.scripts`` mixin classes; invocation moved to Policy.
+
+.. versionchanged:: 1.1
+    Per-adapter script registration removed: script invocation state is
+    cached inside the adapter itself (which its cache owns), leaving this
+    class fully adapter-free.
 """
 
 from __future__ import annotations
 
+import importlib.resources
 import math
+import sys
 from abc import ABC
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, cast, overload
-from weakref import WeakKeyDictionary
+from functools import lru_cache
+from textwrap import dedent
+from typing import TYPE_CHECKING, Any
+from warnings import warn
 
 from .serializers import json_encode
-from .typing import Encodable, ScriptText
-from .utils import read_lua_file
+from .typing import Encodable, ScriptText, is_module
+
+if sys.version_info < (3, 12):  # pragma: no cover
+    from typing_extensions import override
+else:  # pragma: no cover
+    from typing import override
 
 if TYPE_CHECKING:  # pragma: no cover
     from typing import Literal
-
-    from .typing import AsyncAdapter, AsyncCacheScript, SyncAdapter, SyncCacheScript
 
 __all__ = (
     "FifoScripts",
@@ -56,6 +68,7 @@ __all__ = (
     "Scripts",
     "build_get_args",
     "build_put_args",
+    "read_lua_file",
 )
 
 
@@ -117,13 +130,76 @@ def build_put_args(
     return [maxsize, int(update_ttl), ttl, hash_value, value, field_ttl, *(ext_args or ()), encoded_options]
 
 
+try:  # pragma: no cover
+    import pygments  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover
+    pygments = None  # type: ignore[assignment]
+    _LUA_PYGMENTS_FILTER_TYPES = None
+else:  # pragma: no cover
+    from pygments.filter import simplefilter
+    from pygments.lexers import get_lexer_by_name
+    from pygments.token import Comment, String
+
+    _LUA_PYGMENTS_FILTER_TYPES = (
+        String.Doc,
+        Comment,
+        Comment.Hashbang,
+        Comment.Multiline,
+        Comment.Preproc,
+        Comment.PreprocFile,
+        Comment.Single,
+        Comment.Special,
+    )
+
+
+@lru_cache
+def read_lua_file(file: str) -> str:
+    """Read a Lua file from the package resources.
+
+    Args:
+        file: The name of the Lua file to read.
+
+    Returns:
+        The contents of the Lua file as a string.
+
+    Note:
+        - This function locates and reads the entire text content of a specified Lua file.
+          It uses the :mod:`importlib.resources` to locate the file.
+        - This function utilizes the :mod:`pygments` library to remove comments and empty lines from the Lua script.
+          If :mod:`pygments` is not installed, the source code will be returned unchanged.
+    """
+    if __package__ is None:
+        raise RuntimeError("__package__ is None")
+    source = dedent(importlib.resources.files(__package__).joinpath("lua").joinpath(file).read_text("utf-8")).strip()
+    if is_module(pygments):  # pragma: no cover
+        lexer = get_lexer_by_name("lua")  # pyright: ignore[reportPossiblyUnboundVariable]
+        if lexer is None:  # pragma: no cover
+            warn("Lua lexer not found in pygments, return source code as is", RuntimeWarning)
+            return source
+        lexer.add_filter(_lua_source_code_filter())  # pyright: ignore[reportCallIssue]
+        code = "".join(tok_str for _, tok_str in lexer.get_tokens(source))
+        # remote empty lines
+        return "\n".join(s for line in code.splitlines() if (s := line.strip()))
+    return source
+
+
+if is_module(pygments):
+
+    @simplefilter  # pyright: ignore[reportPossiblyUnboundVariable]
+    def _lua_source_code_filter(self, lexer, stream, options):
+        if _LUA_PYGMENTS_FILTER_TYPES is None:
+            raise RuntimeError("_LUA_PYGMENTS_FILTER_TYPES is None")
+        yield from ((ttype, value) for ttype, value in stream if ttype not in _LUA_PYGMENTS_FILTER_TYPES)
+
+
 class Scripts(ABC):
     """Declare the Lua scripts and Redis-structure facts of a policy.
 
     Subclasses set :attr:`get_script` / :attr:`put_script` /
     :attr:`vacuum_script` / :attr:`index_structure` and may override
     :meth:`calc_ext_args` (extra ARGV entries). Invoking the scripts is the
-    policy's job, not this class's.
+    policy's job (via its per-call adapter), not this class's: the instance
+    holds nothing but the declared facts and the cached script texts.
     """
 
     get_script: str
@@ -141,10 +217,10 @@ class Scripts(ABC):
     """
 
     def __init__(self) -> None:
-        self._registered: WeakKeyDictionary[
-            Any, tuple[SyncCacheScript, SyncCacheScript] | tuple[AsyncCacheScript, AsyncCacheScript]
-        ] = WeakKeyDictionary()
-        self._registered_vacuum: WeakKeyDictionary[Any, SyncCacheScript | AsyncCacheScript] = WeakKeyDictionary()
+        # Lazily-read Lua source texts: static per declaration, safe to cache on the shared preset.
+        # They reference no client and no adapter.
+        self._lua_texts: tuple[ScriptText, ScriptText] | None = None
+        self._vacuum_text: str | None = None
 
     def calc_ext_args(
         self,
@@ -171,69 +247,21 @@ class Scripts(ABC):
         """
         return None
 
-    def read_lua_scripts(self) -> tuple[ScriptText, ScriptText]:
-        """Read and clean the get/put Lua scripts from package resources."""
-        return (read_lua_file(self.get_script), read_lua_file(self.put_script))
+    def read_get_put_scripts(self) -> tuple[ScriptText, ScriptText]:
+        """Read and clean the get/put Lua scripts from package resources.
+
+        The texts are static per declaration, so the read happens once and is
+        cached on the instance.
+        """
+        if self._lua_texts is None:
+            self._lua_texts = (read_lua_file(self.get_script), read_lua_file(self.put_script))
+        return self._lua_texts
 
     def read_vacuum_script(self) -> str:
-        """Read and clean the vacuum Lua script from package resources."""
-        return read_lua_file(self.vacuum_script)
-
-    @overload
-    def register_scripts(self, adapter: SyncAdapter) -> tuple[SyncCacheScript, SyncCacheScript]: ...
-
-    @overload
-    def register_scripts(self, adapter: AsyncAdapter) -> tuple[AsyncCacheScript, AsyncCacheScript]: ...
-
-    def register_scripts(
-        self, adapter: SyncAdapter | AsyncAdapter
-    ) -> tuple[SyncCacheScript, SyncCacheScript] | tuple[AsyncCacheScript, AsyncCacheScript]:
-        """Register the get/put Lua scripts against the given adapter.
-
-        Registration is a local operation (the script SHA is computed, no server round trip).
-
-        Results are cached per adapter instance:
-        with a ``factory``, each call may receive a different client - and therefore adapter — and the returned script objects must follow it.
-        A ``TypeError`` from the cache means the adapter is unhashable or cannot be weak-referenced and is raised as-is.
-
-        Args:
-            adapter: The adapter resolved from the bound cache's client.
-
-        Returns:
-            Tuple of registered script objects (get, put), matching the adapter's nature.
-        """
-        registered = self._registered.get(adapter)
-        if registered is None:
-            script_texts = self.read_lua_scripts()
-            registered = cast(
-                "tuple[SyncCacheScript, SyncCacheScript] | tuple[AsyncCacheScript, AsyncCacheScript]",
-                (adapter.register_script(script_texts[0]), adapter.register_script(script_texts[1])),
-            )
-            self._registered[adapter] = registered
-        return registered
-
-    @overload
-    def register_vacuum_script(self, adapter: SyncAdapter) -> SyncCacheScript: ...
-
-    @overload
-    def register_vacuum_script(self, adapter: AsyncAdapter) -> AsyncCacheScript: ...
-
-    def register_vacuum_script(self, adapter: SyncAdapter | AsyncAdapter) -> SyncCacheScript | AsyncCacheScript:
-        """Register the vacuum Lua script against the given adapter.
-
-        Mirrors :meth:`register_scripts`, including the per-adapter cache.
-
-        Args:
-            adapter: The adapter resolved from the bound cache's client.
-
-        Returns:
-            The registered vacuum script object, matching the adapter's nature.
-        """
-        registered = self._registered_vacuum.get(adapter)
-        if registered is None:
-            registered = adapter.register_script(self.read_vacuum_script())
-            self._registered_vacuum[adapter] = registered
-        return registered
+        """Read and clean the vacuum Lua script; see :meth:`read_get_put_scripts` for the caching."""
+        if self._vacuum_text is None:
+            self._vacuum_text = read_lua_file(self.vacuum_script)
+        return self._vacuum_text
 
 
 class FifoScripts(Scripts):
@@ -292,6 +320,7 @@ class GdsfScripts(Scripts):
     #: Default miss cost when the ``cost`` decorator kwarg is absent.
     DEFAULT_COST = 1.0
 
+    @override
     def calc_ext_args(
         self,
         fn: Callable | None = None,
@@ -342,6 +371,7 @@ class MruScripts(Scripts):
     get_script = "lru_get.lua"
     put_script = "lru_put.lua"
 
+    @override
     def calc_ext_args(
         self,
         fn: Callable | None = None,
@@ -407,6 +437,7 @@ class LruTrScripts(Scripts):
             raise ValueError(f"reject_p must be within [0, 1], got {reject_p!r}")
         self.reject_p = probability
 
+    @override
     def calc_ext_args(
         self,
         fn: Callable | None = None,

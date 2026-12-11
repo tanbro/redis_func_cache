@@ -162,7 +162,7 @@ This shape buys three properties at once:
   responsive — the reason a _whole-vacuum_ script with a server-side cursor loop was
   rejected (see the options table).
 - **Reuse of the script infrastructure.** The script travels through the same
-  `read_lua_file` / `clean_lua_script` / `client.register_script` pipeline as the six
+  `read_lua_file` / `clean_lua_script` / `adapter.run_script` pipeline as the six
   pairs of policy scripts, and its return value is the chunk result — no extra
   plumbing.
 

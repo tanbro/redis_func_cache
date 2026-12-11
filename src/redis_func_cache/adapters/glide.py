@@ -16,8 +16,10 @@ Unlike the redis-py / valkey-py passthroughs, GLIDE's shapes differ from the
 contract in three places, reconciled here:
 
 - script invocation is ``client.invoke_script(Script(code), keys=..., args=...)``
-  instead of ``register_script()`` returning a callable — the adapter wraps
-  both into a callable with the ``keys=/``args=`` call shape;
+  instead of ``register_script()`` returning a callable — ``run_script``
+  wraps both into a single call with the ``keys=/args=`` shape (GLIDE only
+  transports the text: ``invoke_script`` sends ``EVAL`` every time, so no
+  per-client script memo is needed);
 - ``delete`` / ``unlink`` take a single list, not variadic keys;
 - ``scan`` returns ``[cursor, keys]`` (raw reply array) and the cluster client
   uses a stateful ``ClusterScanCursor`` object instead of an integer.
@@ -34,7 +36,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, cast
 
 if TYPE_CHECKING:  # pragma: no cover
-    from collections.abc import AsyncIterator, Iterable, Iterator
+    from collections.abc import AsyncIterator, Iterable, Iterator, Sequence
 
     # Same disjoint-extras rule as at runtime: each binding is its own extra,
     # so either import may fail without dropping the other's names.
@@ -49,7 +51,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from ..typing import AsyncAdapter, Encodable, Key, KeyName, ScriptText, SyncAdapter
 
 
-__all__ = ("AsyncGlideAdapter", "AsyncGlideScript", "GlideAdapter", "GlideScript")
+__all__ = ("AsyncGlideAdapter", "GlideAdapter")
 
 GlideEncodable: TypeAlias = str | bytes | bytearray | memoryview
 """An argument value GLIDE's ``invoke_script`` accepts — narrower than redis-py:
@@ -76,36 +78,6 @@ def _encode_script_args(args: Iterable[Encodable]) -> list[GlideEncodable]:
     return encoded
 
 
-class GlideScript:
-    """Sync script callable: ``glide_sync.Script`` + ``client.invoke_script``."""
-
-    __slots__ = ("_client", "_script")
-
-    def __init__(self, client: GlideSync | GlideClusterSync, code: ScriptText) -> None:
-        import glide_sync
-
-        self._client = client
-        self._script = glide_sync.Script(code)
-
-    def __call__(self, *, keys: Iterable[Key], args: Iterable[Encodable]) -> Any:
-        return self._client.invoke_script(self._script, keys=list(keys), args=_encode_script_args(args))
-
-
-class AsyncGlideScript:
-    """Async counterpart of :class:`GlideScript` over the ``glide`` binding."""
-
-    __slots__ = ("_client", "_script")
-
-    def __init__(self, client: GlideAsync | GlideAsyncCluster, code: ScriptText) -> None:
-        import glide
-
-        self._client = client
-        self._script = glide.Script(code)
-
-    async def __call__(self, *, keys: Iterable[Key], args: Iterable[Encodable]) -> Any:
-        return await self._client.invoke_script(self._script, keys=list(keys), args=_encode_script_args(args))
-
-
 class GlideAdapter:
     """Synchronous adapter over ``glide_sync.GlideClient`` / ``GlideClusterClient``."""
 
@@ -116,8 +88,13 @@ class GlideAdapter:
     def __init__(self, client: GlideSync | GlideClusterSync) -> None:
         self._client = client
 
-    def register_script(self, script: ScriptText) -> GlideScript:
-        return GlideScript(self._client, script)
+    def run_script(self, script: ScriptText, *, keys: Sequence[Key], args: Sequence[Encodable]) -> Any:
+        """Run one Lua script: GLIDE's ``invoke_script`` sends ``EVAL`` with the
+        full text every time, so each call just re-wraps the text — there is
+        no per-client script object to memoize."""
+        import glide_sync
+
+        return self._client.invoke_script(glide_sync.Script(script), keys=list(keys), args=_encode_script_args(args))
 
     def scan_iter(self, *, match: str) -> Iterator[KeyName]:
         """Iterate key names via GLIDE's ``scan`` (raw ``[cursor, keys]`` replies)."""
@@ -180,8 +157,11 @@ class AsyncGlideAdapter:
     def __init__(self, client: GlideAsync | GlideAsyncCluster) -> None:
         self._client = client
 
-    def register_script(self, script: ScriptText) -> AsyncGlideScript:
-        return AsyncGlideScript(self._client, script)
+    async def run_script(self, script: ScriptText, *, keys: Sequence[Key], args: Sequence[Encodable]) -> Any:
+        """Async counterpart of :meth:`GlideAdapter.run_script`; see it for the semantics."""
+        import glide
+
+        return await self._client.invoke_script(glide.Script(script), keys=list(keys), args=_encode_script_args(args))
 
     async def scan_iter(self, *, match: str) -> AsyncIterator[KeyName]:
         """Async-generator counterpart of :meth:`GlideAdapter.scan_iter`."""

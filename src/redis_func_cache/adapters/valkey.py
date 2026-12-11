@@ -11,7 +11,7 @@ in ``tests/_catches.py``).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import valkey.asyncio.client
 import valkey.asyncio.cluster
@@ -19,7 +19,7 @@ import valkey.client
 import valkey.cluster
 
 if TYPE_CHECKING:  # pragma: no cover
-    from collections.abc import AsyncIterator, Awaitable, Iterator
+    from collections.abc import AsyncIterator, Awaitable, Iterator, Sequence
 
     from valkey import Valkey as ValkeySync
     from valkey.asyncio.client import Valkey as ValkeyAsync
@@ -28,11 +28,11 @@ if TYPE_CHECKING:  # pragma: no cover
 
     from ..typing import (
         AsyncAdapter,
-        AsyncCacheScript,
+        Encodable,
+        Key,
         KeyName,
         ScriptText,
         SyncAdapter,
-        SyncCacheScript,
     )
 
 __all__ = ("AsyncValkeyAdapter", "ValkeyAdapter")
@@ -41,19 +41,31 @@ __all__ = ("AsyncValkeyAdapter", "ValkeyAdapter")
 class ValkeyAdapter:
     """Synchronous adapter over ``valkey.Valkey`` and ``valkey.cluster.ValkeyCluster``."""
 
-    __slots__ = ("__weakref__", "_client")
+    __slots__ = ("__weakref__", "_client", "_scripts")
 
     is_async: Literal[False] = False
 
     def __init__(self, client: ValkeySync | ValkeyClusterSync) -> None:
         self._client = client
+        # See ``RedisAdapter.run_script`` for the per-text script memo contract.
+        self._scripts: dict[ScriptText, Any] = {}
 
-    def register_script(self, script: ScriptText) -> SyncCacheScript:
-        # valkey-py annotates ``register_script`` with ``self: "Valkey"``, so
-        # calling it on the cluster client fails the union statically although
-        # the cluster method is otherwise identical (upstream stub gap); the
-        # cast selects the standalone shape for both.
-        return cast("ValkeySync", self._client).register_script(script)
+    def run_script(self, script: ScriptText, *, keys: Sequence[Key], args: Sequence[Encodable]) -> Any:
+        """Run one Lua script through the wrapped client; see ``RedisAdapter.run_script``.
+
+        The registered script object is memoized per source text; redis-py's
+        EVALSHA/NOSCRIPT fallback mechanics (which valkey-py mirrors) make the
+        server-side script cache self-healing, so nothing else is needed here.
+        """
+        script_obj = self._scripts.get(script)
+        if script_obj is None:
+            # valkey-py annotates ``register_script`` with ``self: "Valkey"``, so
+            # calling it on the cluster client fails the union statically although
+            # the cluster method is otherwise identical (upstream stub gap); the
+            # cast selects the standalone shape for both.
+            script_obj = cast("ValkeySync", self._client).register_script(script)
+            self._scripts[script] = script_obj
+        return script_obj(keys=keys, args=args)
 
     def scan_iter(self, *, match: str) -> Iterator[KeyName]:
         return self._client.scan_iter(match=match)
@@ -80,16 +92,23 @@ class ValkeyAdapter:
 class AsyncValkeyAdapter:
     """Asynchronous adapter over ``valkey.asyncio.Valkey`` / ``ValkeyCluster``."""
 
-    __slots__ = ("__weakref__", "_client")
+    __slots__ = ("__weakref__", "_client", "_scripts")
 
     is_async: Literal[True] = True
 
     def __init__(self, client: ValkeyAsync | ValkeyClusterAsync) -> None:
         self._client = client
+        # See ``RedisAdapter.run_script`` for the per-text script memo contract.
+        self._scripts: dict[ScriptText, Any] = {}
 
-    def register_script(self, script: ScriptText) -> AsyncCacheScript:
-        # See the sync ``register_script`` for the ``self: "Valkey"`` stub gap.
-        return cast("ValkeyAsync", self._client).register_script(script)
+    async def run_script(self, script: ScriptText, *, keys: Sequence[Key], args: Sequence[Encodable]) -> Any:
+        """Async counterpart of :meth:`ValkeyAdapter.run_script`; see it for the semantics."""
+        script_obj = self._scripts.get(script)
+        if script_obj is None:
+            # See the sync ``run_script`` for the ``self: "Valkey"`` stub gap.
+            script_obj = cast("ValkeyAsync", self._client).register_script(script)
+            self._scripts[script] = script_obj
+        return await script_obj(keys=keys, args=args)
 
     def scan_iter(self, *, match: str) -> AsyncIterator[KeyName]:
         # Delegated as-is: valkey-py's async ``scan_iter`` is an async generator,

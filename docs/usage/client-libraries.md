@@ -1,17 +1,17 @@
 # Client Libraries
 
 `redis_func_cache` is client-library-agnostic: it never talks to a client library directly, only to
-a small **adapter contract** — six methods plus Lua script registration. Every client family you
+a small **adapter contract** — six methods including running one Lua script. Every client family you
 can supply is wrapped into a backend adapter at the cache boundary, and **each family runs the
 full test suite against its own server** in CI: the compatibility you read here is verified, not
 assumed from a shared fork lineage.
 
 ```{mermaid}
 ---
-caption: The cache resolves your client into a backend at the facade boundary.
+caption: The cache builds your client into a backend at the facade boundary.
 ---
-flowchart LR
-    A["your client<br/>redis-py / valkey-py / ..."] -->|"resolve( )"| B["backend adapter<br/>(family-specific)"]
+flowchart
+    A["your client<br/>redis-py / valkey-py / ..."] -->|"create_adapter( )"| B["backend adapter<br/>(family-specific)"]
     B -->|"adapter contract"| C["library core<br/>policies · keying · scripts"]
     C -->|"Lua scripts + 6 commands"| D["server<br/>Redis or Valkey"]
 ```
@@ -68,11 +68,13 @@ single node. See [Multiple Key Pairs and Cluster](configuration.md#multiple-key-
 
 ## The adapter layer
 
-The library resolves your client once per client instance (weakly cached) into an adapter
+The library builds your client into an adapter
 (a `RedisAdapter` / `ValkeyAdapter` / `GlideAdapter` or its async sibling; their types
 `SyncAdapter` / `AsyncAdapter` live in `redis_func_cache.typing`) exposing
-`register_script`, `scan_iter`, `delete`, `unlink`, `scard`, `zcard`. That is the library's
-entire IO surface: everything else is server-side Lua. Sync/async detection is capability-based
+`run_script`, `scan_iter`, `delete`, `unlink`, `scard`, `zcard`. That is the library's
+entire IO surface: everything else is server-side Lua. The cache owns the adapter for the
+lifetime of its client (with a `factory`, a fresh one is built per call, since the client
+differs). Sync/async detection is capability-based
 (it probes whether the client's command methods are coroutine functions), so it needs no client
 library imports in the core.
 
@@ -85,6 +87,6 @@ Practical consequences:
   behaves the same whichever family is bound.
 - Supporting a further redis-py-shaped client means writing one adapter module (a dozen
   delegating methods); a structurally different client needs a thin adapter on top of the same
-  contract — the valkey-glide adapter is the worked example: script invocation wraps
+  contract — the valkey-glide adapter is the worked example: its `run_script` wraps
   `invoke_script(Script(code), ...)`, `delete`/`unlink` take lists, and `scan` replies are
   `[cursor, keys]` arrays with a stateful cluster cursor.

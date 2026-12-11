@@ -2,8 +2,8 @@
 
 The library never talks to a client library directly: every Redis/Valkey IO goes
 through an adapter (see :mod:`redis_func_cache.adapters`), and this module names
-what the core works with — clients, adapters, registered scripts and a few value
-aliases. It imports **no** client library at runtime: their classes are named
+what the core works with — clients, adapters and a few value aliases. It
+imports **no** client library at runtime: their classes are named
 only for type checkers. Another client family is therefore supported by writing
 an adapter module and extending the unions here, without touching the core.
 Runtime questions about a client — its nature (sync/async, see
@@ -37,8 +37,6 @@ if TYPE_CHECKING:  # pragma: no cover
     try:
         from redis import Redis as RedisSync
         from redis.cluster import RedisCluster as RedisClusterSync
-        from redis.commands.core import AsyncScript as RedisAsyncScript
-        from redis.commands.core import Script as RedisScript
 
         from .adapters.redis import AsyncRedisAdapter, RedisAdapter
     except ImportError:  # pragma: no cover - redis extra not installed
@@ -51,8 +49,6 @@ if TYPE_CHECKING:  # pragma: no cover
     try:
         from valkey import Valkey as ValkeySync
         from valkey.cluster import ValkeyCluster as ValkeyClusterSync
-        from valkey.commands.core import AsyncScript as ValkeyAsyncScript
-        from valkey.commands.core import Script as ValkeyScript
 
         from .adapters.valkey import AsyncValkeyAdapter, ValkeyAdapter
     except ImportError:  # pragma: no cover - valkey extra not installed
@@ -66,14 +62,14 @@ if TYPE_CHECKING:  # pragma: no cover
         from glide import GlideClient as GlideAsync
         from glide import GlideClusterClient as GlideClusterAsync
 
-        from .adapters.glide import AsyncGlideAdapter, AsyncGlideScript
+        from .adapters.glide import AsyncGlideAdapter
     except ImportError:  # pragma: no cover - glide extra not installed
         pass
     try:
         from glide_sync import GlideClient as GlideSync
         from glide_sync import GlideClusterClient as GlideClusterSync
 
-        from .adapters.glide import GlideAdapter, GlideScript
+        from .adapters.glide import GlideAdapter
     except ImportError:  # pragma: no cover - glide-sync extra not installed
         pass
 
@@ -105,7 +101,7 @@ Encoded = bytes | bytearray | str | memoryview
 Mirrors ``redis.typing.EncodedT`` plus ``str`` (clients with ``decode_responses=True`` return strings)."""
 
 ScriptText = bytes | str | memoryview
-"""The Lua source text handed to ``register_script``. Mirrors ``redis.typing.ScriptTextT``."""
+"""The Lua source text the adapter's ``run_script`` receives. Mirrors ``redis.typing.ScriptTextT``."""
 
 Key = str | bytes | memoryview
 """A Redis key as client APIs accept it. Mirrors ``redis.typing.KeyT``."""
@@ -181,7 +177,7 @@ if TYPE_CHECKING:  # pragma: no cover
     SyncAdapter: TypeAlias = RedisAdapter | ValkeyAdapter | GlideAdapter  # pyright: ignore[reportPossiblyUnboundVariable]
     """A synchronous adapter of any supported family.
 
-    The complete IO surface the core uses: ``register_script``, ``scan_iter``, ``delete``, ``unlink``, ``scard``, ``zcard``. Everything else is server-side Lua.
+    The complete IO surface the core uses: ``run_script``, ``scan_iter``, ``delete``, ``unlink``, ``scard``, ``zcard``. Everything else is server-side Lua.
     """
 
     AsyncAdapter: TypeAlias = AsyncRedisAdapter | AsyncValkeyAdapter | AsyncGlideAdapter  # pyright: ignore[reportPossiblyUnboundVariable]
@@ -193,21 +189,8 @@ if TYPE_CHECKING:  # pragma: no cover
     Adapter: TypeAlias = (
         RedisAdapter | ValkeyAdapter | GlideAdapter | AsyncRedisAdapter | AsyncValkeyAdapter | AsyncGlideAdapter  # pyright: ignore[reportPossiblyUnboundVariable]
     )
-    """An adapter of either nature: what :func:`redis_func_cache.adapters.resolve`
+    """An adapter of either nature: what :func:`redis_func_cache.adapters.create_adapter`
     returns."""
-
-    SyncCacheScript: TypeAlias = RedisScript | ValkeyScript | GlideScript  # pyright: ignore[reportPossiblyUnboundVariable]
-    """A registered Lua script to call without awaiting.
-
-    What a :data:`SyncAdapter` returns from ``register_script``: invoked with keyword-only ``keys`` / ``args``.
-    The result shape is script-specific — the get/put scripts yield the encoded value (or ``None``), the vacuum script yields a ``(cursor, removed)`` pair — so callers narrow via :func:`typing.cast`.
-    """
-
-    AsyncCacheScript: TypeAlias = RedisAsyncScript | ValkeyAsyncScript | AsyncGlideScript  # pyright: ignore[reportPossiblyUnboundVariable]
-    """A registered Lua script returning an awaitable.
-
-    Async counterpart of :data:`SyncCacheScript`.
-    """
 
 
 def is_module(val: Any) -> TypeGuard[ModuleType]:

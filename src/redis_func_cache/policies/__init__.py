@@ -22,7 +22,7 @@ exclusive to the policy:
 - the policy owns entry-level IO (get/put/vacuum/size — it must orchestrate
   keying, hasher and scripts);
 - :class:`~redis_func_cache.scripts.Scripts` stays pure declaration (script
-  names, ARGV builders) plus per-client script registration.
+  names, ARGV builders, cached texts) — it never touches a client or adapter.
 
 Like :class:`~redis_func_cache.keying.Keying`, a policy is **completely
 stateless**: it holds no namespace, no client and no cache reference. The key
@@ -70,13 +70,11 @@ from ..typing import Encoded
 if TYPE_CHECKING:  # pragma: no cover
     from ..typing import (
         AsyncAdapter,
-        AsyncCacheScript,
         Encodable,
         HashValue,
         Key,
         KeyName,
         SyncAdapter,
-        SyncCacheScript,
     )
 
 __all__ = ("Policy",)
@@ -99,11 +97,10 @@ class Policy:
         resolves it from the user's ``client`` or ``factory``. Policy
         code must **never** obtain a adapter itself and must **never** store
         a adapter on the instance: with a ``factory``, clients are
-        per-operation and must not outlive the call. The only cacheable
-        artifacts are client-independent ones (script *text*, key names).
-        Registered script objects are cached inside :attr:`scripts`, keyed
-        weakly by adapter, so they never outlive the adapter they were
-        registered against.
+        per-operation and must not outlive the call. Script invocation state
+        (the per-client registered script objects) is cached inside the
+        adapter itself, which its cache owns; the only client-independent
+        artifacts cached elsewhere are pure ones (script *text*, key names).
 
     .. versionadded:: 1.0
         Composed of a :class:`~redis_func_cache.keying.Keying`, a :class:`~redis_func_cache.hashing.Hasher`
@@ -202,7 +199,7 @@ class Policy:
         :meth:`Keying.iterate_key_pairs <redis_func_cache.keying.Keying.iterate_key_pairs>`.
 
         Args:
-            adapter: The synchronous adapter resolved from the bound cache's client.
+            adapter: The synchronous adapter built from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
 
@@ -223,7 +220,7 @@ class Policy:
         ``async for`` over it without awaiting first.
 
         Args:
-            adapter: The asynchronous adapter resolved from the bound cache's client.
+            adapter: The asynchronous adapter built from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
 
@@ -239,7 +236,7 @@ class Policy:
         """Purge the cache synchronously. Delegates to :attr:`keying`.
 
         Args:
-            adapter: The synchronous adapter resolved from the bound cache's client.
+            adapter: The synchronous adapter built from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of keys per deletion command.
@@ -256,7 +253,7 @@ class Policy:
         """Async version of :meth:`purge_all_pairs`.
 
         Args:
-            adapter: The asynchronous adapter resolved from the bound cache's client.
+            adapter: The asynchronous adapter built from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of keys per deletion command.
@@ -280,7 +277,7 @@ class Policy:
         span several pairs; the caller knows exactly which one is deleted).
 
         Args:
-            adapter: The synchronous adapter resolved from the bound cache's client.
+            adapter: The synchronous adapter built from the bound cache's client.
             index_key: The index key (ZSET, or SET for the RR family).
             value_key: The value key (HASH).
 
@@ -295,7 +292,7 @@ class Policy:
         """Async version of :meth:`purge_one_pair`.
 
         Args:
-            adapter: The asynchronous adapter resolved from the bound cache's client.
+            adapter: The asynchronous adapter built from the bound cache's client.
             index_key: The index key (ZSET, or SET for the RR family).
             value_key: The value key (HASH).
 
@@ -332,7 +329,7 @@ class Policy:
         twice the entry count — neither number is the live-value count.
 
         Args:
-            adapter: The synchronous adapter resolved from the bound cache's client.
+            adapter: The synchronous adapter built from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
 
@@ -351,7 +348,7 @@ class Policy:
         """Async version of :meth:`get_size`; see it for the size semantics.
 
         Args:
-            adapter: The asynchronous adapter resolved from the bound cache's client.
+            adapter: The asynchronous adapter built from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
 
@@ -414,12 +411,12 @@ class Policy:
     ) -> Encoded | None:
         """Attempt one cache read: run the get Lua script for this call.
 
-        Registers the get script against the given client (cached per client)
-        and invokes it with the ARGV layout built by
+        Forwards the get script's text to the adapter's ``run_script`` (which
+        memoizes the per-client invocation state) with the ARGV layout built by
         :func:`~redis_func_cache.scripts.build_get_args`.
 
         Args:
-            adapter: The synchronous adapter resolved from the bound cache's client.
+            adapter: The synchronous adapter built from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             fn: The function being cached.
@@ -442,8 +439,11 @@ class Policy:
         if located is None:
             located = self.locate(prefix, name, fn, args, kwds)
         keys, hash_value = located
-        get_script, _ = self.scripts.register_scripts(adapter)
-        return cast(Encoded | None, get_script(keys=keys, args=build_get_args(update_ttl, ttl, hash_value, options)))
+        get_text, _put_text = self.scripts.read_get_put_scripts()
+        return cast(
+            Encoded | None,
+            adapter.run_script(get_text, keys=keys, args=build_get_args(update_ttl, ttl, hash_value, options)),
+        )
 
     async def aget(
         self,
@@ -467,9 +467,10 @@ class Policy:
         if located is None:
             located = self.locate(prefix, name, fn, args, kwds)
         keys, hash_value = located
-        get_script, _ = self.scripts.register_scripts(adapter)
+        get_text, _put_text = self.scripts.read_get_put_scripts()
         return cast(
-            Encoded | None, await get_script(keys=keys, args=build_get_args(update_ttl, ttl, hash_value, options))
+            Encoded | None,
+            await adapter.run_script(get_text, keys=keys, args=build_get_args(update_ttl, ttl, hash_value, options)),
         )
 
     def put(
@@ -498,7 +499,7 @@ class Policy:
         JSON goes last — the Lua scripts rely on that fixed layout.
 
         Args:
-            adapter: The synchronous adapter resolved from the bound cache's client.
+            adapter: The synchronous adapter built from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             fn: The function being cached.
@@ -524,8 +525,9 @@ class Policy:
             located = self.locate(prefix, name, fn, args, kwds)
         keys, hash_value = located
         ext_args = self.scripts.calc_ext_args(fn, args, kwds, options=options)
-        _, put_script = self.scripts.register_scripts(adapter)
-        put_script(
+        _get_text, put_text = self.scripts.read_get_put_scripts()
+        adapter.run_script(
+            put_text,
             keys=keys,
             args=build_put_args(maxsize, update_ttl, ttl, hash_value, value, field_ttl, ext_args, options),
         )
@@ -556,8 +558,9 @@ class Policy:
             located = self.locate(prefix, name, fn, args, kwds)
         keys, hash_value = located
         ext_args = self.scripts.calc_ext_args(fn, args, kwds, options=options)
-        _, put_script = self.scripts.register_scripts(adapter)
-        await put_script(
+        _get_text, put_text = self.scripts.read_get_put_scripts()
+        await adapter.run_script(
+            put_text,
             keys=keys,
             args=build_put_args(maxsize, update_ttl, ttl, hash_value, value, field_ttl, ext_args, options),
         )
@@ -570,12 +573,13 @@ class Policy:
         .. versionchanged:: 1.0
             Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        script = self.scripts.register_vacuum_script(adapter)
+        vacuum_text = self.scripts.read_vacuum_script()
         removed = 0
         cursor: int | str | bytes = 0
         while True:
             cursor, removed_in_chunk = cast(
-                "tuple[HashValue, int]", script(keys=(index_key, value_key), args=(cursor, batch_size))
+                "tuple[HashValue, int]",
+                adapter.run_script(vacuum_text, keys=(index_key, value_key), args=(cursor, batch_size)),
             )
             removed += removed_in_chunk
             if cursor in (0, b"0", "0"):
@@ -591,7 +595,7 @@ class Policy:
         to zero.
 
         Args:
-            adapter: The synchronous adapter resolved from the bound cache's client.
+            adapter: The synchronous adapter built from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of members to fetch per scan step.
@@ -615,12 +619,13 @@ class Policy:
         .. versionchanged:: 1.0
             Takes ``adapter``, ``prefix`` and ``name`` explicitly; the policy is stateless.
         """
-        script = self.scripts.register_vacuum_script(adapter)
+        vacuum_text = self.scripts.read_vacuum_script()
         removed = 0
         cursor: int | str | bytes = 0
         while True:
             cursor, removed_in_chunk = cast(
-                "tuple[HashValue, int]", await script(keys=(index_key, value_key), args=(cursor, batch_size))
+                "tuple[HashValue, int]",
+                await adapter.run_script(vacuum_text, keys=(index_key, value_key), args=(cursor, batch_size)),
             )
             removed += removed_in_chunk
             if cursor in (0, b"0", "0"):
@@ -630,7 +635,7 @@ class Policy:
         """Async version of :meth:`vacuum_all_pairs`.
 
         Args:
-            adapter: The asynchronous adapter resolved from the bound cache's client.
+            adapter: The asynchronous adapter built from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of members to fetch per scan step.

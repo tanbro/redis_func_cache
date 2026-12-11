@@ -204,16 +204,23 @@ If you need help with your contribution:
 
 ## Architecture
 
-The library composes three orthogonal components into a `Policy`: **Keying** (key naming), **Hasher** (per-call sub-key computation) and **Scripts** (Lua script declarations). The module structure:
+The library is client-library-agnostic: it talks to a small **adapter contract**, and composes
+three orthogonal components into a `Policy`: **Keying** (key naming), **Hasher** (per-call sub-key
+computation) and **Scripts** (Lua script declarations + ARGV builders). The facade
+(`RedisFuncCache`) owns the adapter built from the user's `client` (fixed-client mode) or built
+per call in `factory` mode, and passes it to every policy method that talks to Redis; script
+invocation state is memoized inside the adapter, so nothing outlives the client it was built
+against. The module structure:
 
 ```mermaid
 graph LR
     RedisFuncCache --> Policy
     RedisFuncCache --> Serializer
-    RedisFuncCache --> ScriptExecution
+    RedisFuncCache -->|"owns"| Adapter
     Policy --> Keying
     Policy --> Hasher
     Policy --> Scripts
+    Policy -->|"script text"| Adapter
     Keying --> SingleKeying
     Keying --> MultipleKeying
     SingleKeying --> ClusterSingleKeying
@@ -228,26 +235,6 @@ graph LR
     Scripts --> LruTrScripts
     Scripts --> MruScripts
     Scripts --> RrScripts
-    LruScripts --> lru_get.lua
-    LruScripts --> lru_put.lua
-    LruTScripts --> lru_t_get.lua
-    LruTScripts --> lru_t_put.lua
-    LruTrScripts --> lru_t_get.lua
-    LruTrScripts --> lru_tr_put.lua
-    MruScripts --> lru_get.lua
-    MruScripts --> lru_put.lua
-    FifoScripts --> fifo_get.lua
-    FifoScripts --> fifo_put.lua
-    FifoTScripts --> fifo_get.lua
-    FifoTScripts --> fifo_t_put.lua
-    LfuScripts --> lfu_get.lua
-    LfuScripts --> lfu_put.lua
-    HyperbolicScripts --> hyperbolic_get.lua
-    HyperbolicScripts --> hyperbolic_put.lua
-    GdsfScripts --> gdsf_get.lua
-    GdsfScripts --> gdsf_put.lua
-    RrScripts --> rr_get.lua
-    RrScripts --> rr_put.lua
     Serializer --> json
     Serializer --> pickle
     Serializer --> dill
@@ -256,67 +243,114 @@ graph LR
     Serializer --> yaml
     Serializer --> cbor
     Serializer --> cloudpickle
-    ScriptExecution --> redis.commands.core.Script
-    ScriptExecution --> redis.commands.core.AsyncScript
-    RedisFuncCache --> utils.py
-    utils.py --> b64digest
-    utils.py --> get_callable_bytecode
 ```
 
-Core classes:
+The adapter seam — the only place a client library is named. Each family module provides
+`matches` (family detection) and `create_adapter` (nature-matching construction); the package-level
+`create_adapter` dispatches across the installed families. Scripts subclasses pick the Lua files:
+
+```mermaid
+graph
+    subgraph adapters
+        create_adapter --> RedisAdapter
+        create_adapter --> AsyncRedisAdapter
+        create_adapter --> ValkeyAdapter
+        create_adapter --> AsyncValkeyAdapter
+        create_adapter --> GlideAdapter
+        create_adapter --> AsyncGlideAdapter
+    end
+    RedisAdapter -->|"register_script · evalsha"| redispy["redis-py"]
+    AsyncRedisAdapter --> redispy
+    ValkeyAdapter --> valkeypy["valkey-py"]
+    AsyncValkeyAdapter --> valkeypy
+    GlideAdapter --> glide["valkey-glide<br/>(glide + glide_sync)"]
+    AsyncGlideAdapter --> glide
+    subgraph lua["src/redis_func_cache/lua"]
+        lru_get_lua["lru_get.lua"]
+        lru_put_lua["lru_put.lua"]
+        lru_t_get_lua["lru_t_get.lua"]
+        lru_tr_put_lua["lru_tr_put.lua"]
+        fifo_get_lua["fifo_get.lua"]
+        fifo_put_lua["fifo_put.lua"]
+        fifo_t_put_lua["fifo_t_put.lua"]
+        lfu_get_lua["lfu_get.lua"]
+        lfu_put_lua["lfu_put.lua"]
+        hyperbolic_get_lua["hyperbolic_get.lua"]
+        hyperbolic_put_lua["hyperbolic_put.lua"]
+        gdsf_get_lua["gdsf_get.lua"]
+        gdsf_put_lua["gdsf_put.lua"]
+        rr_get_lua["rr_get.lua"]
+        rr_put_lua["rr_put.lua"]
+        vacuum_lua["vacuum.lua"]
+    end
+    Scripts -->|"read_get_put_scripts / read_vacuum_script"| lua
+```
+
+Core classes (`client` is the user-supplied client instance; the facade resolves it into the
+adapter once per nature and owns it):
 
 ```mermaid
 classDiagram
     class RedisFuncCache {
-        -redis_client: ClientT
-        -policy: Policy
-        -serializer: SerializerPairT
-        +__init__(name, policy, redis_client, serializer)
+        -_client_instance: ClientT | None
+        -_client_factory: Callable | None
+        -_sync_adapter: SyncAdapter | None
+        -_async_adapter: AsyncAdapter | None
+        -_policy: Policy
+        +__init__(name, policy, client, factory)
+        +get_client() -> ClientT
         +__call__(func)
         +decorate(func)
         +exec(user_function, user_args, user_kwds)
         +aexec(user_function, user_args, user_kwds)
+        -_create_sync_adapter(client) -> SyncAdapter
+        -_create_async_adapter(client) -> AsyncAdapter
     }
 
     class Policy {
-        <<stateless>>
+        <<stateless, shareable preset>>
         +keying: Keying
         +hasher: Hasher
         +scripts: Scripts
         +locate(prefix, name, f, args, kwds) -> Tuple~keys, hash~
         +calc_key_pair(prefix, name, f, args, kwds) -> Tuple~str, str~
         +calc_hash(f, args, kwds) -> HashValue
-        +get(client, prefix, name, f, args, kwds) -> Encoded | None
-        +put(client, prefix, name, f, value, args, kwds) -> None
-        +purge_all_pairs(client, prefix, name) -> int
-        +purge_one_pair(client, index_key, value_key) -> int
-        +vacuum_one_pair(client, index_key, value_key) -> int
-        +vacuum_all_pairs(client, prefix, name) -> int
-        +get_size(client, prefix, name) -> int
+        +get(adapter, prefix, name, f, args, kwds) -> Encoded | None
+        +put(adapter, prefix, name, f, args, kwds, value, maxsize) -> None
+        +purge_all_pairs(adapter, prefix, name) -> int
+        +purge_one_pair(adapter, index_key, value_key) -> int
+        +vacuum_all_pairs(adapter, prefix, name) -> int
+        +get_size(adapter, prefix, name) -> int
     }
 
-    class Keying {
-        <<abstract>>
-        +calc_key_pair(prefix, name, f, args, kwds) -> Tuple~str, str~
-    }
-
-    class Hasher {
-        <<interface>>
-        __hash_config__: HashConfig
-        +calc_hash(f, args, kwds) -> HashValue
+    class Adapter {
+        <<contract, per family and nature>>
+        +is_async: Literal[True, False]
+        +run_script(script, keys, args) -> Any
+        +scan_iter(match) -> Iterator[KeyName]
+        +delete(keys) -> int
+        +unlink(keys) -> int
+        +scard(key) -> int
+        +zcard(key) -> int
     }
 
     class Scripts {
-        <<interface>>
+        <<pure declaration>>
         get_script: str
         put_script: str
         +index_structure: str
+        +read_get_put_scripts() -> Tuple
+        +read_vacuum_script() -> str
+        +calc_ext_args(f, args, kwds, options) -> Iterable | None
     }
 
     RedisFuncCache --> Policy : uses
+    RedisFuncCache --> Adapter : owns
+    Policy --> Adapter : per-call argument
     Policy --> Keying
     Policy --> Hasher
     Policy --> Scripts
+    Policy --> Adapter : run_script(script text)
 ```
 
 Composition of the three orthogonal dimensions (keying / hasher / scripts):

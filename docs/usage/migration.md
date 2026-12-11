@@ -37,15 +37,15 @@ unchanged — existing Redis data stays readable (golden tests pin this contract
 - `get_size`/`aget_size` report the index-structure cardinality (ZCARD, SCARD
   for RR) instead of HLEN, matching what `maxsize` enforcement uses.
 - Policy methods that talk to Redis take the **adapter** as an explicit first
-  parameter named `adapter` (the object `redis_func_cache.adapters.resolve` builds from your client), and the key namespace as explicit `prefix` /
+  parameter named `adapter` (the object `redis_func_cache.adapters.create_adapter` builds from your client), and the key namespace as explicit `prefix` /
   `name` parameters right after it: `purge_all_pairs`, `apurge_all_pairs`, `get_size`, `aget_size`,
   `vacuum_all_pairs`, `avacuum_all_pairs`, `get` / `put` / `aget` / `aput`, and
   `iterate_key_pairs` / `aiterate_key_pairs` (namespace comes first on
   `calc_key_pair`, which takes no client). Script invocation (`get` / `put` /
-  `aget` / `aput` / `vacuum_all_pairs`) lives on the **policy**; the
-  `scripts` component only _declares_ the Lua files and _registers_ them per
-  adapter (`register_scripts` / `register_vacuum_script`). The cache obtains the
-  client from your `client=` / `factory=`, resolves it into an adapter and passes that down; the
+  `aget` / `aput` / `vacuum_all_pairs`) lives on the **policy**, which forwards
+  the script text to the adapter's `run_script`; the `scripts` component only
+  _declares_ the Lua files and their ARGV expectations. The cache obtains the
+  client from your `client=` / `factory=`, builds the adapter from it and passes that down; the
   cache-level API (`cache.purge()`, `cache.vacuum()`, `cache.get_size()`, ...) is
   unchanged and takes no namespace arguments.
 - `RedisFuncCache.__init__`: the client instance parameter is `client=` (its
@@ -116,33 +116,33 @@ cache = RedisFuncCache("my-cache", my_policy, factory=factory)
 
 ### Renamed API Quick Reference
 
-| Old (v0.x)                                                                     | New (v1.0)                                                                                                                          |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `lru_policy()` (class instantiation)                                           | `lru_policy` (preset instance)                                                                                                      |
-| `mixins.hash.*Mixin` classes                                                   | `hashing.*Hasher` classes                                                                                                           |
-| `mixins.scripts.*ScriptsMixin` classes                                         | `scripts.*Scripts` classes                                                                                                          |
-| `policies.abstract.AbstractPolicy`                                             | `policies.Policy`                                                                                                                   |
-| `policies.base.BaseSinglePolicy`                                               | `keying.SingleKeying` (composed)                                                                                                    |
-| `policies.base.BaseMultiplePolicy`                                             | `keying.MultipleKeying` (composed)                                                                                                  |
-| `policies.base.BaseClusterSinglePolicy`                                        | `keying.ClusterSingleKeying` (composed)                                                                                             |
-| `policies.base.BaseClusterMultiplePolicy`                                      | `keying.ClusterMultipleKeying` (composed)                                                                                           |
-| `make_hash_mixin(name, config)`                                                | `make_hasher(name, config)` or a `Hasher` subclass                                                                                  |
-| `policy.__key__` / `policy.__scripts__`                                        | `policy.keying.key` / `policy.scripts.get_script`                                                                                   |
-| `policy.__hash_config__`                                                       | `policy.hasher.__hash_config__`                                                                                                     |
-| `RedisFuncCache.__serializers__`                                               | `serializers.SERIALIZERS` (module-level registry)                                                                                   |
-| `RedisFuncCache(client=<callable>)`                                            | `RedisFuncCache(factory=...)` (callable-as-client removed)                                                                          |
-| `cache.client`                                                                 | `cache.get_client()` (the attribute is removed)                                                                                     |
-| `policy.cache`                                                                 | nothing — the namespace is a per-call `prefix` / `name` argument                                                                    |
-| `policy.vacuum_script` (property)                                              | `policy.scripts.vacuum_script` (script file name); register it with `adapter.register_script(policy.scripts.read_vacuum_script())`  |
-| `policy.lua_scripts` (property)                                                | `policy.scripts.register_scripts(adapter)`                                                                                          |
-| `policy.scripts.get` / `put` / `vacuum`                                        | `policy.get` / `put` / `vacuum_all_pairs` (invocation moved to the policy; `build_get_args` / `build_put_args` pin the ARGV layout) |
-| `RedisSyncClientT` / `RedisAsyncClientT` / `RedisClientT`                      | `SyncClient` / `AsyncClient` / `Client`                                                                                             |
-| `EncodableT` / `EncodedT` / `ScriptTextT` / `KeyT` / `KeyNameT` / `HashValueT` | `Encodable` / `Encoded` / `ScriptText` / `Key` / `KeyName` / `HashValue`                                                            |
-| `CallableTV`                                                                   | `CallableT`                                                                                                                         |
-| `RedisClientTV` (type variable)                                                | `ClientT` (bounded by `Client`)                                                                                                     |
-| `is_redis_sync_client` / `is_redis_async_client`                               | `is_sync_client` / `is_async_client` (capability detection)                                                                         |
-| `RedisFuncCache.disable_rw()`                                                  | `RedisFuncCache.no_cache()`                                                                                                         |
-| policy method parameter `backend:`                                             | `adapter:` (same call shapes)                                                                                                       |
+| Old (v0.x)                                                                     | New (v1.0)                                                                                                                                                      |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lru_policy()` (class instantiation)                                           | `lru_policy` (preset instance)                                                                                                                                  |
+| `mixins.hash.*Mixin` classes                                                   | `hashing.*Hasher` classes                                                                                                                                       |
+| `mixins.scripts.*ScriptsMixin` classes                                         | `scripts.*Scripts` classes                                                                                                                                      |
+| `policies.abstract.AbstractPolicy`                                             | `policies.Policy`                                                                                                                                               |
+| `policies.base.BaseSinglePolicy`                                               | `keying.SingleKeying` (composed)                                                                                                                                |
+| `policies.base.BaseMultiplePolicy`                                             | `keying.MultipleKeying` (composed)                                                                                                                              |
+| `policies.base.BaseClusterSinglePolicy`                                        | `keying.ClusterSingleKeying` (composed)                                                                                                                         |
+| `policies.base.BaseClusterMultiplePolicy`                                      | `keying.ClusterMultipleKeying` (composed)                                                                                                                       |
+| `make_hash_mixin(name, config)`                                                | `make_hasher(name, config)` or a `Hasher` subclass                                                                                                              |
+| `policy.__key__` / `policy.__scripts__`                                        | `policy.keying.key` / `policy.scripts.get_script`                                                                                                               |
+| `policy.__hash_config__`                                                       | `policy.hasher.__hash_config__`                                                                                                                                 |
+| `RedisFuncCache.__serializers__`                                               | `serializers.SERIALIZERS` (module-level registry)                                                                                                               |
+| `RedisFuncCache(client=<callable>)`                                            | `RedisFuncCache(factory=...)` (callable-as-client removed)                                                                                                      |
+| `cache.client`                                                                 | `cache.get_client()` (the attribute is removed)                                                                                                                 |
+| `policy.cache`                                                                 | nothing — the namespace is a per-call `prefix` / `name` argument                                                                                                |
+| `policy.vacuum_script` (property)                                              | `policy.scripts.vacuum_script` (script file name); the policy reads its text via `policy.scripts.read_vacuum_script()` and runs it through `adapter.run_script` |
+| `policy.lua_scripts` (property)                                                | `policy.scripts.read_get_put_scripts()` (the declared texts)                                                                                                    |
+| `policy.scripts.get` / `put` / `vacuum`                                        | `policy.get` / `put` / `vacuum_all_pairs` (invocation moved to the policy; `build_get_args` / `build_put_args` pin the ARGV layout)                             |
+| `RedisSyncClientT` / `RedisAsyncClientT` / `RedisClientT`                      | `SyncClient` / `AsyncClient` / `Client`                                                                                                                         |
+| `EncodableT` / `EncodedT` / `ScriptTextT` / `KeyT` / `KeyNameT` / `HashValueT` | `Encodable` / `Encoded` / `ScriptText` / `Key` / `KeyName` / `HashValue`                                                                                        |
+| `CallableTV`                                                                   | `CallableT`                                                                                                                                                     |
+| `RedisClientTV` (type variable)                                                | `ClientT` (bounded by `Client`)                                                                                                                                 |
+| `is_redis_sync_client` / `is_redis_async_client`                               | `is_sync_client` / `is_async_client` (capability detection)                                                                                                     |
+| `RedisFuncCache.disable_rw()`                                                  | `RedisFuncCache.no_cache()`                                                                                                                                     |
+| policy method parameter `backend:`                                             | `adapter:` (same call shapes)                                                                                                                                   |
 
 ## v0.6 → v0.7
 

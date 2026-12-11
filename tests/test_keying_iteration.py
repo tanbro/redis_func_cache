@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from redis_func_cache import RedisFuncCache, lru_policy
-from redis_func_cache.adapters import resolve_async, resolve_sync
+from redis_func_cache.adapters import create_async_adapter, create_sync_adapter
 from redis_func_cache.policies.fifo import fifo_cluster_multiple_policy, fifo_cluster_policy
 from redis_func_cache.policies.lru import lru_cluster_multiple_policy, lru_cluster_policy, lru_multiple_policy
 from redis_func_cache.policies.rr import rr_cluster_multiple_policy, rr_cluster_policy
@@ -144,7 +144,7 @@ def test_cluster_iterate_key_pairs(cache_name):
         return x
 
     cache.decorate(echo)("a")
-    adapter = resolve_sync(cache.get_client())
+    adapter = create_sync_adapter(cache.get_client())
     try:
         pairs = {_norm_pair(p) for p in cache.policy.iterate_key_pairs(adapter, cache.prefix, cache.name)}
         assert pairs == {_norm_pair(cache.policy.calc_key_pair(cache.prefix, cache.name, echo))}
@@ -166,7 +166,7 @@ def test_cluster_multiple_iterate_key_pairs(cache_name):
     cache.decorate(echo_a)("a")
     cache.decorate(echo_b)("b")
 
-    adapter = resolve_sync(cache.get_client())
+    adapter = create_sync_adapter(cache.get_client())
     try:
         pairs = {_norm(k) for k, _ in cache.policy.iterate_key_pairs(adapter, cache.prefix, cache.name)}
         assert pairs == {
@@ -191,7 +191,7 @@ async def test_async_single_aget_size_and_aiterate():
 
         assert await cache.aget_size() == 3
 
-        adapter = resolve_async(cache.get_client())
+        adapter = create_async_adapter(cache.get_client())
         pairs = {_norm_pair(p) async for p in cache.policy.aiterate_key_pairs(adapter, cache.prefix, cache.name)}
         assert pairs == {_norm_pair(cache.policy.calc_key_pair(cache.prefix, cache.name, echo))}
 
@@ -213,7 +213,7 @@ async def test_async_multiple_aget_size_and_aiterate():
 
         assert await cache.aget_size() == 6
 
-        adapter = resolve_async(cache.get_client())
+        adapter = create_async_adapter(cache.get_client())
         pairs = {_norm(k) async for k, _ in cache.policy.aiterate_key_pairs(adapter, cache.prefix, cache.name)}
 
         assert pairs == {

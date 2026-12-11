@@ -42,8 +42,7 @@ if sys.version_info < (3, 12):  # pragma: no cover
 else:  # pragma: no cover
     from typing import override
 
-from .fingerprint import hash_fingerprint
-from .utils import b64digest, calculate_callable_fullname
+from .fingerprint import b64digest, calculate_callable_fullname, hash_fingerprint
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import AsyncIterator
@@ -162,7 +161,7 @@ class Keying(ABC):
         """Delete all Redis keys owned by this policy (sync).
 
         Args:
-            adapter: The synchronous adapter resolved from the bound cache's client.
+            adapter: The synchronous adapter built from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
             batch_size: The number of keys per deletion command.

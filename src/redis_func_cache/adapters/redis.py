@@ -2,7 +2,7 @@
 
 The redis-py family already speaks the adapter contract natively — every
 method here is a plain delegation. The classes exist so the core can stay
-client-library-free: :func:`redis_func_cache.adapters.resolve` hands it a
+client-library-free: :func:`redis_func_cache.adapters.create_adapter` hands it a
 :class:`RedisAdapter` and it never knows redis-py was involved.
 
 Sync and async, standalone and cluster clients all funnel through one class
@@ -14,7 +14,7 @@ inside each command), so the adapter adds nothing on top.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import redis.asyncio.client
 import redis.asyncio.cluster
@@ -22,7 +22,7 @@ import redis.client
 import redis.cluster
 
 if TYPE_CHECKING:  # pragma: no cover
-    from collections.abc import AsyncIterator, Iterator
+    from collections.abc import AsyncIterator, Iterator, Sequence
 
     from redis import Redis as RedisSync
     from redis.asyncio.client import Redis as RedisAsync
@@ -31,11 +31,11 @@ if TYPE_CHECKING:  # pragma: no cover
 
     from ..typing import (
         AsyncAdapter,
-        AsyncCacheScript,
+        Encodable,
+        Key,
         KeyName,
         ScriptText,
         SyncAdapter,
-        SyncCacheScript,
     )
 
 __all__ = ("AsyncRedisAdapter", "RedisAdapter")
@@ -44,15 +44,35 @@ __all__ = ("AsyncRedisAdapter", "RedisAdapter")
 class RedisAdapter:
     """Synchronous adapter over ``redis.Redis`` and ``redis.cluster.RedisCluster``."""
 
-    __slots__ = ("__weakref__", "_client")
+    __slots__ = ("__weakref__", "_client", "_scripts")
 
     is_async: Literal[False] = False
 
     def __init__(self, client: RedisSync | RedisClusterSync) -> None:
         self._client = client
+        # Registered Lua scripts, keyed by their source text. Registration is a
+        # local operation (redis-py only computes the sha; loading happens on
+        # the first call via the EVALSHA/NOSCRIPT fallback), and the adapter —
+        # owned by the cache — lives exactly as long as its client, so this
+        # memo never outlives the client it was built against.
+        self._scripts: dict[ScriptText, Any] = {}
 
-    def register_script(self, script: ScriptText) -> SyncCacheScript:
-        return self._client.register_script(script)
+    def run_script(self, script: ScriptText, *, keys: Sequence[Key], args: Sequence[Encodable]) -> Any:
+        """Run one Lua script through the wrapped client.
+
+        The per-text memo reuses one registered script object per source text:
+        its call goes ``EVALSHA`` first and falls back to ``EVAL`` on
+        ``NOSCRIPT``, so server-side cache eviction heals itself.
+
+        Returns:
+            Whatever the script returns; the result shape is script-specific,
+            so callers narrow via :func:`typing.cast`.
+        """
+        script_obj = self._scripts.get(script)
+        if script_obj is None:
+            script_obj = self._client.register_script(script)
+            self._scripts[script] = script_obj
+        return script_obj(keys=keys, args=args)
 
     def scan_iter(self, *, match: str) -> Iterator[KeyName]:
         return self._client.scan_iter(match=match)
@@ -73,15 +93,22 @@ class RedisAdapter:
 class AsyncRedisAdapter:
     """Asynchronous adapter over ``redis.asyncio.Redis`` / ``RedisCluster``."""
 
-    __slots__ = ("__weakref__", "_client")
+    __slots__ = ("__weakref__", "_client", "_scripts")
 
     is_async: Literal[True] = True
 
     def __init__(self, client: RedisAsync | RedisClusterAsync) -> None:
         self._client = client
+        # See the sync adapter for the per-text script memo contract.
+        self._scripts: dict[ScriptText, Any] = {}
 
-    def register_script(self, script: ScriptText) -> AsyncCacheScript:
-        return self._client.register_script(script)
+    async def run_script(self, script: ScriptText, *, keys: Sequence[Key], args: Sequence[Encodable]) -> Any:
+        """Async counterpart of :meth:`RedisAdapter.run_script`; see it for the semantics."""
+        script_obj = self._scripts.get(script)
+        if script_obj is None:
+            script_obj = self._client.register_script(script)
+            self._scripts[script] = script_obj
+        return await script_obj(keys=keys, args=args)
 
     def scan_iter(self, *, match: str) -> AsyncIterator[KeyName]:
         # Delegated as-is: redis-py's async ``scan_iter`` is an async generator,
