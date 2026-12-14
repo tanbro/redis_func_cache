@@ -20,13 +20,16 @@ __all__ = (
     "hyperbolic_policy",
 )
 
-#: Hyperbolic eviction policy, single key pair shared by all decorated functions.
 hyperbolic_policy = Policy(SingleKeying("hyperbolic"), PICKLE_MD5_HASHER, HyperbolicScripts())
-#: Hyperbolic eviction policy, one key pair per decorated function.
+"""Hyperbolic eviction policy, single key pair shared by all decorated functions."""
+
 hyperbolic_multiple_policy = Policy(MultipleKeying("hyperbolic-m"), PICKLE_MD5_HASHER, HyperbolicScripts())
-#: Hyperbolic eviction policy with Redis cluster support, single key pair.
+"""Hyperbolic eviction policy, one key pair per decorated function."""
+
 hyperbolic_cluster_policy = Policy(ClusterSingleKeying("hyperbolic-c"), PICKLE_MD5_HASHER, HyperbolicScripts())
-#: Hyperbolic eviction policy with Redis cluster support, one key pair per decorated function.
+"""Hyperbolic eviction policy with Redis cluster support, single key pair."""
+
 hyperbolic_cluster_multiple_policy = Policy(
     ClusterMultipleKeying("hyperbolic-cm"), PICKLE_MD5_HASHER, HyperbolicScripts()
 )
+"""Hyperbolic eviction policy with Redis cluster support, one key pair per decorated function."""

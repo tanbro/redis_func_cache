@@ -23,11 +23,15 @@ __all__ = (
     "gdsf_policy",
 )
 
-#: GDSF eviction policy, single key pair shared by all decorated functions.
+
 gdsf_policy = Policy(SingleKeying("gdsf"), PICKLE_MD5_HASHER, GdsfScripts())
-#: GDSF eviction policy, one key pair per decorated function.
+"""GDSF eviction policy, single key pair shared by all decorated functions."""
+
 gdsf_multiple_policy = Policy(MultipleKeying("gdsf-m"), PICKLE_MD5_HASHER, GdsfScripts())
-#: GDSF eviction policy with Redis cluster support, single key pair.
+"""GDSF eviction policy, one key pair per decorated function."""
+
 gdsf_cluster_policy = Policy(ClusterSingleKeying("gdsf-c"), PICKLE_MD5_HASHER, GdsfScripts())
-#: GDSF eviction policy with Redis cluster support, one key pair per decorated function.
+"""GDSF eviction policy with Redis cluster support, single key pair."""
+
 gdsf_cluster_multiple_policy = Policy(ClusterMultipleKeying("gdsf-cm"), PICKLE_MD5_HASHER, GdsfScripts())
+"""GDSF eviction policy with Redis cluster support, one key pair per decorated function."""

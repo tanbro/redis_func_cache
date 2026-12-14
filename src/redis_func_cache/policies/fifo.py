@@ -16,20 +16,27 @@ __all__ = (
     "fifo_t_policy",
 )
 
-#: FIFO eviction policy, single key pair shared by all decorated functions.
 fifo_policy = Policy(SingleKeying("fifo"), PICKLE_MD5_HASHER, FifoScripts())
-#: FIFO eviction policy, one key pair per decorated function.
-fifo_multiple_policy = Policy(MultipleKeying("fifo-m"), PICKLE_MD5_HASHER, FifoScripts())
-#: FIFO eviction policy with Redis cluster support, single key pair.
-fifo_cluster_policy = Policy(ClusterSingleKeying("fifo-c"), PICKLE_MD5_HASHER, FifoScripts())
-#: FIFO eviction policy with Redis cluster support, one key pair per decorated function.
-fifo_cluster_multiple_policy = Policy(ClusterMultipleKeying("fifo-cm"), PICKLE_MD5_HASHER, FifoScripts())
+"""FIFO eviction policy, single key pair shared by all decorated functions."""
 
-#: FIFO eviction policy (timestamp variant), single key pair.
+fifo_multiple_policy = Policy(MultipleKeying("fifo-m"), PICKLE_MD5_HASHER, FifoScripts())
+"""FIFO eviction policy, one key pair per decorated function."""
+
+fifo_cluster_policy = Policy(ClusterSingleKeying("fifo-c"), PICKLE_MD5_HASHER, FifoScripts())
+"""FIFO eviction policy with Redis cluster support, single key pair."""
+
+fifo_cluster_multiple_policy = Policy(ClusterMultipleKeying("fifo-cm"), PICKLE_MD5_HASHER, FifoScripts())
+"""FIFO eviction policy with Redis cluster support, one key pair per decorated function."""
+
+
 fifo_t_policy = Policy(SingleKeying("fifo_t"), PICKLE_MD5_HASHER, FifoTScripts())
-#: FIFO eviction policy (timestamp variant), one key pair per decorated function.
+"""FIFO eviction policy (timestamp variant), single key pair."""
+
 fifo_t_multiple_policy = Policy(MultipleKeying("fifo_t-m"), PICKLE_MD5_HASHER, FifoTScripts())
-#: FIFO eviction policy (timestamp variant) with Redis cluster support, single key pair.
+"""FIFO eviction policy (timestamp variant), one key pair per decorated function."""
+
 fifo_t_cluster_policy = Policy(ClusterSingleKeying("fifo_t-c"), PICKLE_MD5_HASHER, FifoTScripts())
-#: FIFO eviction policy (timestamp variant) with Redis cluster support, one key pair per function.
+"""FIFO eviction policy (timestamp variant) with Redis cluster support, single key pair."""
+
 fifo_t_cluster_multiple_policy = Policy(ClusterMultipleKeying("fifo_t-cm"), PICKLE_MD5_HASHER, FifoTScripts())
+"""FIFO eviction policy (timestamp variant) with Redis cluster support, one key pair per function."""
