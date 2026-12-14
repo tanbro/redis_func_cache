@@ -1,4 +1,7 @@
-# Design Note: Vacuuming Expired Per-Field Cache Entries
+# ADR 0007: Vacuuming expired per-field cache entries
+
+- Status: Accepted
+- Date: 2026-09-20
 
 ## Background
 

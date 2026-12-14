@@ -42,8 +42,7 @@ source_suffix = {
 }
 
 templates_path = ['_templates']
-# Engineering-internal records — read in the repository, not on the docs site.
-exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store', 'design', 'adr']
+exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
 
 graphviz_output_format = 'svg'
 

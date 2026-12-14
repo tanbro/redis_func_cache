@@ -1,4 +1,7 @@
-# Design Note: Purging Cache Structures Without Blocking Redis
+# ADR 0006: Purging cache structures without blocking Redis
+
+- Status: Accepted
+- Date: 2026-09-20
 
 ## Background
 
@@ -25,7 +28,7 @@ Two properties of this implementation are production hazards:
    completion on Redis's single thread. On a large instance the call stalls every
    other client for the whole scan — the classic Redis anti-pattern, and the same
    reason the vacuum design (see [Vacuuming Expired Per-Field Cache
-   Entries](field-ttl-vacuum.md)) moved its enumeration to `SCAN`.
+   Entries](0007-field-ttl-vacuum.md)) moved its enumeration to `SCAN`.
 2. **One giant `DELETE`.** Every matched key travels in a single `DEL` command.
    Deleting many keys touches many allocation arenas; a wide purge can hold the server
    busy longer than any caller expects, and the command payload scales with the
@@ -41,14 +44,14 @@ Two properties of this implementation are production hazards:
 
 ## Options considered
 
-| Option                                                     | Verdict     | Why                                                                                                                                                                                                                                                                                                           |
-| ---------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SCAN` + batched `UNLINK`                                  | **Adopted** | Non-blocking enumeration, bounded command size, asynchronous memory reclaim. See below.                                                                                                                                                                                                                       |
-| Keep `KEYS`, keep single `DEL`                             | Rejected    | The status quo: O(N) server-wide stall and an unbounded single command.                                                                                                                                                                                                                                       |
-| One Lua script enumerating and deleting                    | Rejected    | A script may only touch keys sharing one cluster slot, while multiple policies spread pairs across slots — impossible in cluster mode; and a whole-scan script blocks the single-threaded server for its duration (same reasoning as the _whole vacuum_ rejection in [the vacuum note](field-ttl-vacuum.md)). |
-| `FLUSHDB` / `FLUSHALL`                                     | Rejected    | Flushes the _entire database_, including keys the library does not own. A purge must be scoped to the cache's own prefix.                                                                                                                                                                                     |
-| Swap-in generation keys (rename prefix, delete old lazily) | Rejected    | Changes the key layout and every script for a maintenance operation; the vacuum note already rejected generation keys for the same reason.                                                                                                                                                                    |
-| Keyspace notifications / background sweeper                | Rejected    | Purge is an explicit administrative action; nothing here benefits from push-based triggers.                                                                                                                                                                                                                   |
+| Option                                                     | Verdict     | Why                                                                                                                                                                                                                                                                                                                |
+| ---------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SCAN` + batched `UNLINK`                                  | **Adopted** | Non-blocking enumeration, bounded command size, asynchronous memory reclaim. See below.                                                                                                                                                                                                                            |
+| Keep `KEYS`, keep single `DEL`                             | Rejected    | The status quo: O(N) server-wide stall and an unbounded single command.                                                                                                                                                                                                                                            |
+| One Lua script enumerating and deleting                    | Rejected    | A script may only touch keys sharing one cluster slot, while multiple policies spread pairs across slots — impossible in cluster mode; and a whole-scan script blocks the single-threaded server for its duration (same reasoning as the _whole vacuum_ rejection in [the vacuum note](0007-field-ttl-vacuum.md)). |
+| `FLUSHDB` / `FLUSHALL`                                     | Rejected    | Flushes the _entire database_, including keys the library does not own. A purge must be scoped to the cache's own prefix.                                                                                                                                                                                          |
+| Swap-in generation keys (rename prefix, delete old lazily) | Rejected    | Changes the key layout and every script for a maintenance operation; the vacuum note already rejected generation keys for the same reason.                                                                                                                                                                         |
+| Keyspace notifications / background sweeper                | Rejected    | Purge is an explicit administrative action; nothing here benefits from push-based triggers.                                                                                                                                                                                                                        |
 
 ## Chosen design
 

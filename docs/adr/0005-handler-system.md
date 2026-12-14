@@ -1,10 +1,7 @@
----
-status: accepted
-create_at: 2026-09-22
-updated_at: 2026-09-23
----
+# ADR 0005: Handler system
 
-# Proposal: Handler System for `redis_func_cache`
+- Status: Accepted
+- Date: 2026-09-22
 
 > **Usage documentation:** how to write and register a handler — the four
 > boundaries, return conventions, write/read path sequence diagrams, and the
@@ -97,9 +94,13 @@ Rejected in favor of paired `*_async` names. Runtime detection branches on every
 
 Rejected. Registration-time shape checks and invocation-time return checks add library code whose only purpose is to catch contract violations that a type checker already catches statically, and they stand in the way of handlers that deliberately bend the rules. The annotations on `HandlerProtocol` are the contract; misbehavior surfaces as natural Python errors and is the application's responsibility.
 
-### A base handler with no-op default implementations
+### Defaults on the Protocol itself
 
-Rejected (including the intermediate design of a Protocol carrying default method bodies — a conflation of `Protocol`, which is purely structural, with `ABC`, which is nominal and may carry implementations). Defaults would force the library to pick a behavior for unsupported boundaries and push handlers into inheritance. Instead, `HandlerProtocol` is pure: an implementation provides the group its execution path uses — every method of that group defined, identity returns where the boundary is unused — and keeps the group it does not use as `raise NotImplementedError` placeholders, with no runtime machinery in the library.
+Rejected: a Protocol carrying default method bodies conflates `Protocol`, which is purely structural, with `ABC`, which is nominal and may carry implementations. Defaults there would force the library to pick a behavior for unsupported boundaries, and the two satisfaction modes (inherit for defaults / duck-type for pure shape) ask the reader a question at every handler site. `HandlerProtocol` stays pure.
+
+### A concrete base handler with no-op default implementations
+
+Initially rejected together with the Protocol-defaults variant ("defaults would push handlers into inheritance"); later accepted as `BaseHandler` — a separate nominal base class, leaving `HandlerProtocol` pure. The boilerplate the earlier rejection underweighted is real: a handler serving only one boundary of one path had to hand-write seven to nine identity-return placeholders, a cost paid by every implementer of the extension point. Inheritance is now an opt-in convenience — duck-typed implementations remain first-class, and a bare `BaseHandler` instance is itself a valid no-op handler. The default behavior is exactly the conventions' identity returns, so nothing is forced: the library still picks no behavior for unsupported boundaries, subclasses simply inherit the documented pass-through.
 
 ### Async-to-sync fallback on the asynchronous path
 
@@ -108,24 +109,6 @@ Rejected. The fallback invites blocking synchronous I/O (the exact problem the h
 ### Entry format version / generation tags
 
 Rejected as a library concern. Versioning of handler-written bytes is an application responsibility; the library offers no metadata channel.
-
-## Open Questions
-
-1. Should the protocol be a runtime-checkable Protocol, an ABC, or plain duck typing. _(Current: pure, non-runtime-checkable structural Protocol; implementations are duck-typed and need not inherit.)_
-
-## Implementation Plan
-
-1. Define the handler protocol with four boundaries, sync/async pairs, and the two return conventions. _(Done: `HandlerProtocol` in `handler.py`.)_
-2. Frozen `HandlerContext` dataclass passed to every handler method. _(Done.)_
-3. Optional `handler` argument on the cache constructor, plus a per-function override on `decorate`. _(Done.)_
-4. No runtime validation of handler behavior; typing is the contract. _(Done: `validate_handler` removed.)_
-5. Insert handler calls at the four boundaries in both execution paths, statically, one to one. _(Done: direct calls in `exec` / `aexec`.)_
-6. Uniform short-circuit rule: `handled=True` skips the library's remaining steps on that side, including the `after_*` method. _(Done.)_
-7. Handler context uses the same excludes-filtered effective arguments as key calculation. _(Done.)_
-8. Respect cache mode. _(Done: handlers only run inside `mode.read` / `mode.write`.)_
-9. Tests: no handler, full handler, identity-only boundaries, sync/async, `handled` True/False per boundary, short-circuit, per-function override, mode interaction, frozen context. _(Done: `tests/test_handler.py`.)_
-10. Document the handler system and offload use case in the user guide. _(Done: `docs/usage/handlers.md`.)_
-11. Export `HandlerProtocol` and `HandlerContext` from the package root. _(Done.)_
 
 ## References
 

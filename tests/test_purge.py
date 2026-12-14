@@ -1,7 +1,7 @@
 """针对 ``purge`` / ``apurge`` 的集成测试。
 
 需要真实 Redis 服务器。
-按照设计说明（``docs/design/purge.md``）的测试计划：
+按照设计说明（``docs/adr/0006-purge-scan-unlink.md``）的测试计划：
 单策略删除静态键对；多策略经 `SCAN` 枚举并分批 `UNLINK`，
 验证删除的键数量准确、活缓存不可再命中。
 """

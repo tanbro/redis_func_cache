@@ -62,6 +62,13 @@ Contents
    apidoc/modules
 
 .. toctree::
+   :caption: Architecture Decisions
+   :titlesonly:
+   :glob:
+
+   adr/*
+
+.. toctree::
    :caption: Project
    :titlesonly:
 

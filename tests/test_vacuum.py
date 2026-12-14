@@ -1,7 +1,7 @@
 """针对 ``vacuum`` / ``avacuum`` 的集成测试。
 
 需要真实 Redis 服务器（字段 TTL 机制要求 Redis ≥ 7.4）。
-按照设计说明（``docs/design/field-ttl-vacuum.md``）的测试计划，
+按照设计说明（``docs/adr/0007-field-ttl-vacuum.md``）的测试计划，
 用 ``HDEL`` / 删除整个 HASH 键来确定性地模拟字段过期，而非真实等待 TTL。
 """
 
