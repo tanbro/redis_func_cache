@@ -137,7 +137,7 @@ See [docs/considerations.md](docs/usage/considerations.md#known-issues) for the 
 
 ## Test
 
-Start a Redis server, then run the test suite (a Docker Compose file in the `docker` directory can start Redis and run the whole suite for you). Detailed instructions — environment variables, the cluster test groups, and the Docker-based runner — are in [CONTRIBUTING.md](https://github.com/tanbro/redis_func_cache/blob/main/CONTRIBUTING.md#running-tests).
+The tests provision their own servers via [testcontainers](https://testcontainers-python.readthedocs.io/), so no external Redis is needed — just run the suite. Detailed instructions — backend selection, the cluster test groups — are in [CONTRIBUTING.md](https://github.com/tanbro/redis_func_cache/blob/main/CONTRIBUTING.md#running-tests).
 
 ## Develop
 

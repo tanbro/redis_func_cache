@@ -112,8 +112,7 @@ jobs:
       fail-fast: false
       matrix:
         # Library: test the declared floor (3.10, the requires-python bound)
-        # and the ceiling (3.15). Middle versions are covered by local
-        # `bash tests/run.sh` and downstream CI.
+        # and the ceiling (3.15).
         python-version: ["3.10", "3.15"]
         # Client family (client library, not server backend): the servers
         # (standalone/cluster/sentinel Redis, Valkey) are provisioned by

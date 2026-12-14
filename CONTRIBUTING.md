@@ -81,25 +81,7 @@ groups always run. Select the client family with `FUNC_CACHE_TEST_BACKEND=redis|
 (default `redis`); each family runs the FULL suite against its own server — the client libraries
 are never assumed isomorphic.
 
-A Docker Compose file for multi-version matrix testing is provided in the `docker` directory. You can run it by executing:
-
-```bash
-cd docker
-docker compose run --rm unittest
-```
-
-It runs the full matrix (the declared Python bounds, 3.10 and 3.15 — mirroring CI — × client family; override with `PYTHON_LIST`/`BACKEND_LIST`) via `tests/run.sh` and propagates the exit code. The runner container mounts the host Docker socket, so the testcontainers-managed servers start on the host Docker daemon and are reachable from the container (`network_mode: host`).
-
-The test container uses `uv run --frozen`, which installs dependencies strictly from `uv.lock` and never updates it. Note that `uv.lock` is **not** tracked in SCM (`*.lock` is gitignored), so:
-
-- On a fresh checkout without `uv.lock`, the test script generates it once automatically before running.
-- If you change dependencies in `pyproject.toml`, regenerate the lock yourself, otherwise the container keeps testing against the outdated resolution:
-
-  ```bash
-  uv lock
-  ```
-
-The container mounts named volumes for the uv download cache and the per-version virtual environments (`/venvs`), so repeated runs only do incremental installs. To force a full rebuild, remove them with `docker compose down -v`.
+The Python version matrix (the declared bounds, 3.10 and 3.15 — mirroring CI) is covered by the CI test job; test the single local interpreter with the command above, and rely on CI for the rest of the matrix.
 
 #### Code Style
 
@@ -122,13 +104,16 @@ To run checks manually:
 # Run all pre-commit checks (includes ruff, ty, luals and prettier)
 pre-commit run -a
 
-# Run lint and format
+# Run lint and format, ruff is advised
 ruff check --fix
 ruff format
 
 # Run static type checking (mypy is injected on demand, not a dev dependency)
 uv run --with mypy mypy
+# Either pyright will go
 uvx pyright
+# ty is nice too
+ty check
 ```
 
 #### Making Changes
@@ -143,7 +128,7 @@ uvx pyright
 
 3. Add tests for new functionality
 
-4. Ensure all tests pass — see [Running Tests](#running-tests) for the Redis setup and the Docker-based runner.
+4. Ensure all tests pass — see [Running Tests](#running-tests).
 
 5. Commit your changes with a clear, descriptive commit message
 
