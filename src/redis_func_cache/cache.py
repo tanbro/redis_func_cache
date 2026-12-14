@@ -610,7 +610,7 @@ class RedisFuncCache(Generic[ClientT]):
         policy's get/put call via ``located`` so it is computed exactly once
         per invocation.
         """
-        return self.policy.locate(self.prefix, self.name, user_function, args, kwds)
+        return self._policy.locate(self.prefix, self.name, user_function, args, kwds)
 
     def exec(
         self,
@@ -679,7 +679,7 @@ class RedisFuncCache(Generic[ClientT]):
         # Only attempt to get from cache if mode has READ flag
         if mode.read:
             try:
-                cached = self.policy.get(
+                cached = self._policy.get(
                     adapter,
                     self.prefix,
                     self.name,
@@ -752,7 +752,7 @@ class RedisFuncCache(Generic[ClientT]):
                 if handler is not None:
                     user_retval_serialized = cast(Encodable, handler.after_serialize(user_retval_serialized, ctx=ctx))
             try:
-                self.policy.put(
+                self._policy.put(
                     adapter,
                     self.prefix,
                     self.name,
@@ -809,7 +809,7 @@ class RedisFuncCache(Generic[ClientT]):
         # Only attempt to get from cache if mode has READ flag
         if mode.read:
             try:
-                cached = await self.policy.aget(
+                cached = await self._policy.aget(
                     adapter,
                     self.prefix,
                     self.name,
@@ -884,7 +884,7 @@ class RedisFuncCache(Generic[ClientT]):
                         Encodable, await handler.after_serialize_async(user_retval_serialized, ctx=ctx)
                     )
             try:
-                await self.policy.aput(
+                await self._policy.aput(
                     adapter,
                     self.prefix,
                     self.name,
@@ -1288,7 +1288,7 @@ class RedisFuncCache(Generic[ClientT]):
         .. versionadded:: 1.0
         """
         adapter = self._create_sync_adapter(client)
-        return self.policy.purge_all_pairs(adapter, self.prefix, self.name, batch_size)
+        return self._policy.purge_all_pairs(adapter, self.prefix, self.name, batch_size)
 
     async def apurge(self, batch_size: int = 500, client: AsyncClient | None = None) -> int:
         """Async version of :meth:`purge`.
@@ -1296,7 +1296,7 @@ class RedisFuncCache(Generic[ClientT]):
         .. versionadded:: 1.0
         """
         adapter = self._create_async_adapter(client)
-        return await self.policy.apurge_all_pairs(adapter, self.prefix, self.name, batch_size)
+        return await self._policy.apurge_all_pairs(adapter, self.prefix, self.name, batch_size)
 
     def get_size(self, client: SyncClient | None = None) -> int:
         """Get the number of items in the cache synchronously.
@@ -1315,7 +1315,7 @@ class RedisFuncCache(Generic[ClientT]):
         .. versionadded:: 1.0
         """
         adapter = self._create_sync_adapter(client)
-        return self.policy.get_size(adapter, self.prefix, self.name)
+        return self._policy.get_size(adapter, self.prefix, self.name)
 
     async def aget_size(self, client: AsyncClient | None = None) -> int:
         """Async version of :meth:`get_size`.
@@ -1323,7 +1323,7 @@ class RedisFuncCache(Generic[ClientT]):
         .. versionadded:: 1.0
         """
         adapter = self._create_async_adapter(client)
-        return await self.policy.aget_size(adapter, self.prefix, self.name)
+        return await self._policy.aget_size(adapter, self.prefix, self.name)
 
     def vacuum(self, batch_size: int = 500, client: SyncClient | None = None) -> int:
         """Remove ZSET members whose hash fields have expired ("ghost" entries).
@@ -1343,7 +1343,7 @@ class RedisFuncCache(Generic[ClientT]):
         .. versionadded:: 1.0
         """
         adapter = self._create_sync_adapter(client)
-        return self.policy.vacuum_all_pairs(adapter, self.prefix, self.name, batch_size)
+        return self._policy.vacuum_all_pairs(adapter, self.prefix, self.name, batch_size)
 
     async def avacuum(self, batch_size: int = 500, client: AsyncClient | None = None) -> int:
         """Async version of :meth:`vacuum`.
@@ -1351,4 +1351,4 @@ class RedisFuncCache(Generic[ClientT]):
         .. versionadded:: 1.0
         """
         adapter = self._create_async_adapter(client)
-        return await self.policy.avacuum_all_pairs(adapter, self.prefix, self.name, batch_size)
+        return await self._policy.avacuum_all_pairs(adapter, self.prefix, self.name, batch_size)
