@@ -123,6 +123,9 @@ Rules for diagrams in Markdown docs (README.md, CONTRIBUTING.md, docs/):
   need host tools (uv, Node.js, lua-language-server) — setup details in CONTRIBUTING.md.
 - Tests are pytest (+ pytest-asyncio), no stdlib `unittest`; follow the existing patterns in
   `tests/`.
+- Architecture decisions live in `docs/adr/` (numbered, with a rejected-alternatives section);
+  a revised decision is a new ADR superseding the old one — existing ADRs are never edited in
+  place (historical changelog entries are likewise never rewritten).
 - Security issues go through GitHub private vulnerability reporting (see `SECURITY.md`) — never a
   public issue.
 
