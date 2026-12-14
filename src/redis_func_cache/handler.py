@@ -8,6 +8,9 @@ before/after it deserializes bytes on the read path — with paired sync and
 :class:`HandlerProtocol` is a pure structural protocol: it carries no
 implementations. An implementation conforms by matching its signatures;
 the type annotations are the contract, enforced by static checking.
+:class:`BaseHandler` is an optional concrete base class whose methods are
+all pass-through defaults: subclass it and override only the hooks you
+care about, instead of writing pass-through placeholders by hand.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from typing import Any, Protocol
 
 from .typing import Encodable, Encoded, HashValue, Key
 
-__all__ = ("HandlerContext", "HandlerProtocol")
+__all__ = ("BaseHandler", "HandlerContext", "HandlerProtocol")
 
 
 @dataclass(frozen=True)
@@ -74,7 +77,8 @@ class HandlerProtocol(Protocol):
     ``raise NotImplementedError`` placeholders. Within a provided group
     every method is defined; a method with nothing to do still returns
     explicitly, passing its input through unchanged (see the return
-    conventions below).
+    conventions below). Subclassing :class:`BaseHandler` replaces all of
+    this placeholder bookkeeping with inherited pass-through defaults.
 
     Return conventions differ between the two halves:
 
@@ -177,3 +181,53 @@ class HandlerProtocol(Protocol):
     async def after_deserialize_async(self, value: Any, *, ctx: HandlerContext) -> Any:
         """Async-path counterpart of :meth:`after_deserialize` (coroutine function)."""
         ...
+
+
+class BaseHandler:
+    """Concrete handler base class with pass-through defaults for every hook.
+
+    Subclass it and override only the hooks you care about — inherited
+    hooks pass their input through unchanged, which is exactly the
+    "nothing to do" behavior the conventions in :class:`HandlerProtocol`
+    prescribe. The class is instantiable on its own, and a bare instance
+    behaves as a no-op handler.
+
+    The plain methods serve the synchronous execution path and the
+    ``*_async`` coroutine methods the asynchronous path, mirroring the
+    protocol. There is no fallback between the two groups: a synchronous
+    decorated function only ever sees the plain methods, and an
+    asynchronous one only the ``*_async`` coroutines, so overriding a
+    single group is enough for that path.
+    """
+
+    def before_serialize(self, value: Any, *, ctx: HandlerContext) -> tuple[bool, Any]:
+        """Pass-through: report unhandled, return ``value`` unchanged."""
+        return False, value
+
+    def after_serialize(self, value: Encodable, *, ctx: HandlerContext) -> Any:
+        """Pass-through: return ``value`` unchanged."""
+        return value
+
+    def before_deserialize(self, value: Encoded, *, ctx: HandlerContext) -> tuple[bool, Any]:
+        """Pass-through: report unhandled, return ``value`` unchanged."""
+        return False, value
+
+    def after_deserialize(self, value: Any, *, ctx: HandlerContext) -> Any:
+        """Pass-through: return ``value`` unchanged."""
+        return value
+
+    async def before_serialize_async(self, value: Any, *, ctx: HandlerContext) -> tuple[bool, Any]:
+        """Async pass-through: report unhandled, return ``value`` unchanged."""
+        return False, value
+
+    async def after_serialize_async(self, value: Encodable, *, ctx: HandlerContext) -> Any:
+        """Async pass-through: return ``value`` unchanged."""
+        return value
+
+    async def before_deserialize_async(self, value: Encoded, *, ctx: HandlerContext) -> tuple[bool, Any]:
+        """Async pass-through: report unhandled, return ``value`` unchanged."""
+        return False, value
+
+    async def after_deserialize_async(self, value: Any, *, ctx: HandlerContext) -> Any:
+        """Async pass-through: return ``value`` unchanged."""
+        return value

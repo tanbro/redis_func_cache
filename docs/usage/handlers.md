@@ -22,6 +22,8 @@ Rule of thumb: if you are only choosing an encoding, use the [serializer](advanc
 
 `HandlerProtocol` is a pure structural protocol — implementations need not inherit from it; matching its signatures is the contract, checked statically. The eight methods form two groups (sync and `*_async`): implement at least the group your execution path uses — both if you serve both — and keep the other group as `raise NotImplementedError` placeholders if unused. Within an implemented group every method is defined: boundaries you don't use return their input unchanged and unhandled — `before_*`: `(False, value)`, `after_*`: the value.
 
+Writing all the placeholders by hand is optional: subclass [`BaseHandler`][] and override only the hooks you care about — every inherited hook is exactly the pass-through described above, and a bare `BaseHandler` instance is itself a valid no-op handler. Duck-typed implementations (not inheriting anything) remain equally first-class.
+
 | Boundary                          | Sync                 | Async                      |
 | --------------------------------- | -------------------- | -------------------------- |
 | Write, before library serializes  | `before_serialize`   | `before_serialize_async`   |
@@ -138,7 +140,7 @@ This preserves the existing [write-only, read-only, and disabled mode semantics]
 
 ## Sync and Async Methods
 
-Sync methods must not be coroutine functions; `*_async` methods must be. The asynchronous path calls **only** the `*_async` methods — there is **no** async-to-sync fallback — so an async cache requires the `*_async` group; a sync-only handler keeps that group as `raise NotImplementedError` placeholders. This guarantees that blocking synchronous I/O can never be introduced onto the event loop implicitly.
+Sync methods must not be coroutine functions; `*_async` methods must be. The asynchronous path calls **only** the `*_async` methods — there is **no** async-to-sync fallback — so an async cache requires the `*_async` group; a sync-only handler keeps that group as `raise NotImplementedError` placeholders (or inherits them from `BaseHandler`). This guarantees that blocking synchronous I/O can never be introduced onto the event loop implicitly.
 
 A handler may mix sync and async methods freely across boundaries.
 
@@ -166,23 +168,23 @@ The library also performs **no** runtime validation of handler behavior — no s
 
 ## Example: Offloading Large Values to Object Storage
 
-The offload logic lives in the two `before_*` methods; the two `after_*` methods are identity functions, through which the library's own values pass unchanged:
+The offload logic lives in the two `before_*` methods; every other boundary is inherited pass-through from `BaseHandler`:
 
 ```python
 import redis
 from redis_func_cache import lru_t_policy, RedisFuncCache
-from redis_func_cache.handler import HandlerContext
+from redis_func_cache.handler import BaseHandler, HandlerContext
 
 LARGE = 1 << 20  # 1 MiB
 
-class ObjectStorageOffload:
+class ObjectStorageOffload(BaseHandler):
     """Store big payloads in object storage; Redis keeps only a reference."""
 
     def before_serialize(self, value, *, ctx: HandlerContext):
         payload = encode(value)  # your encoding, e.g. msgpack / HTML bytes
         if len(payload) <= LARGE:
             return False, value  # small: library serializes as usual
-        ref = object_store.put(payload, ctx.args)  # async app: also define the *_async methods
+        ref = object_store.put(payload, ctx.args)  # async app: also override the *_async methods
         return True, encode_ref(ref)  # large: write only the reference bytes
 
     def before_deserialize(self, data, *, ctx: HandlerContext):
@@ -191,26 +193,8 @@ class ObjectStorageOffload:
         payload = object_store.get(decode_ref(data))
         return True, decode(payload)  # reference: resolve to the final value
 
-    def after_serialize(self, data, *, ctx: HandlerContext):
-        return data  # nothing to post-process: store the library's bytes as-is
-
-    def after_deserialize(self, value, *, ctx: HandlerContext):
-        return value  # nothing to post-process: return the library's value as-is
-
-    # Asynchronous handlers are not implemented,
-    # but below coroutines MUST be defined to fit the HandlerProtocol!
-
-    async def before_serialize_async(self, value, *, ctx: HandlerContext):
-        raise NotImplementedError("asynchronous handler not implemented")
-
-    async def before_deserialize_async(self, data, *, ctx: HandlerContext):
-        raise NotImplementedError("asynchronous handler not implemented")
-
-    async def after_serialize_async(self, data, *, ctx: HandlerContext):
-        raise NotImplementedError("asynchronous handler not implemented")
-
-    async def after_deserialize_async(self, value, *, ctx: HandlerContext):
-        raise NotImplementedError("asynchronous handler not implemented")
+    # Every other hook — after_*, and all *_async methods — is inherited
+    # from BaseHandler as the exact pass-through the conventions prescribe.
 
 pool = redis.ConnectionPool.from_url("redis://")
 
@@ -227,3 +211,5 @@ def other_func(...): ...
 ```
 
 The library never learns about object storage: it sees a small value on write and a final value on read.
+
+[`BaseHandler`]: redis_func_cache.handler.BaseHandler

@@ -10,7 +10,7 @@ import pytest
 import pytest_asyncio
 
 from redis_func_cache import RedisFuncCache, lru_policy
-from redis_func_cache.handler import HandlerContext, HandlerProtocol
+from redis_func_cache.handler import BaseHandler, HandlerContext, HandlerProtocol
 
 from ._catches import ASYNC_REDIS_FACTORY, REDIS_FACTORY
 from ._mocks import patch_object
@@ -573,3 +573,81 @@ def test_before_deserialize_not_called_on_miss():
     assert "before_deserialize" in [name for name, _ in handler.calls]
     assert "after_deserialize" in [name for name, _ in handler.calls]
     c.purge()
+
+
+class RecordingSubHandler(BaseHandler):
+    """A :class:`BaseHandler` subclass overriding a single sync hook."""
+
+    def __init__(self):
+        self.calls = []
+
+    def after_serialize(self, value, *, ctx):
+        self.calls.append(value)
+        return value
+
+
+class RecordingAsyncSubHandler(BaseHandler):
+    """A :class:`BaseHandler` subclass overriding a single async hook."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def after_serialize_async(self, value, *, ctx):
+        self.calls.append(value)
+        return value
+
+
+def test_base_handler_is_noop():
+    """A bare BaseHandler instance passes everything through unchanged."""
+    handler = BaseHandler()
+    ctx = HandlerContext(keys=("", ""), hash_value=b"", func=None)
+
+    assert handler.before_serialize("v", ctx=ctx) == (False, "v")
+    assert handler.after_serialize(b"bytes", ctx=ctx) == b"bytes"
+    assert handler.before_deserialize(b"bytes", ctx=ctx) == (False, b"bytes")
+    assert handler.after_deserialize("v", ctx=ctx) == "v"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_base_handler_async_is_noop():
+    """Async hooks of a bare BaseHandler instance pass through too."""
+    handler = BaseHandler()
+    ctx = HandlerContext(keys=("", ""), hash_value=b"", func=None)
+
+    assert await handler.before_serialize_async("v", ctx=ctx) == (False, "v")
+    assert await handler.after_serialize_async(b"bytes", ctx=ctx) == b"bytes"
+    assert await handler.before_deserialize_async(b"bytes", ctx=ctx) == (False, b"bytes")
+    assert await handler.after_deserialize_async("v", ctx=ctx) == "v"
+
+
+def test_base_handler_subclass_full_cycle(cache: RedisFuncCache):
+    """A subclass overriding only after_serialize works on the full sync cycle."""
+
+    handler = RecordingSubHandler()
+    c = _make_cache(handler)
+
+    @c
+    def echo(x):
+        return {"value": x}
+
+    assert echo(1) == {"value": 1}  # miss
+    assert echo(1) == {"value": 1}  # hit: BaseHandler defaults serve read path
+    assert len(handler.calls) == 1  # only the write passed through after_serialize
+    c.purge()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_base_handler_async_subclass_full_cycle(async_cache: RedisFuncCache):
+    """A subclass overriding only after_serialize_async works on the async cycle."""
+
+    handler = RecordingAsyncSubHandler()
+    c = _make_async_cache(handler)
+
+    @c
+    async def echo(x):
+        return {"value": x}
+
+    assert await echo(1) == {"value": 1}  # miss
+    assert await echo(1) == {"value": 1}  # hit: BaseHandler defaults serve read path
+    assert len(handler.calls) == 1
+    await c.apurge()
