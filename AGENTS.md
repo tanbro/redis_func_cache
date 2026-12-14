@@ -64,9 +64,10 @@ uv sync --all-extras --dev          # install (optional extras are needed by the
 uv run pytest -xv --cov             # test servers come from testcontainers (tests/_containers.py):
                                     # standalone + 3-node cluster per backend, dynamic ports, no compose needed
 FUNC_CACHE_TEST_BACKEND=redis|valkey|glide uv run pytest  # bind another client family; each family runs the FULL suite against its own server — never assume families are isomorphic
-bash tests/run.sh                   # full matrix (Python version × backend)
-cd docker && docker compose up -d   # manylinux runner only (mounts /var/run/docker.sock)
 ```
+
+- The Python version matrix (declared bounds) is covered by the CI test job only; run the single
+  local interpreter locally.
 
 - `uv run --python X` rebuilds `.venv` without optional extras; follow it with
   `uv sync --all-extras --dev` or serializer tests fail.
