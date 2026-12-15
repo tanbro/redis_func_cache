@@ -1,6 +1,6 @@
 [build-system]
 build-backend = "hatchling.build"
-requires = ["hatchling", "hatch-vcs"]
+requires = ["hatchling>=1.33", "hatch-vcs>=0.5"]
 
 [project]
 authors = [{name = "Liu Xue Yan", email = "liu_xue_yan@foxmail.com"}]
@@ -10,15 +10,16 @@ readme = "README.md"
 
 requires-python = ">=3.10"
 
-keywords = ["redis", "cache", "decorator"]
+keywords = ["redis", "valkey", "cache", "caching", "decorator", "distributed", "async", "asyncio"]
 
+license = "BSD-3-Clause"
 license-files = ["LICENSE.md"]
 
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
-  "Programming Language :: Lua",
+  "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
@@ -26,6 +27,7 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
   "Programming Language :: Python :: 3.15",
   "Topic :: Software Development :: Libraries :: Python Modules",
+  "Topic :: Database",
   "Topic :: System :: Distributed Computing",
   "Typing :: Typed",
 ]
@@ -37,7 +39,7 @@ dependencies = [
 ]
 
 [project.urls]
-changelog = "https://github.com/tanbro/redis_func_cache/main/CHANGELOG.md"
+changelog = "https://github.com/tanbro/redis_func_cache/blob/main/CHANGELOG.md"
 documentation = "https://redis-func-cache.readthedocs.io/"
 homepage = "https://github.com/tanbro/redis_func_cache"
 issues = "https://github.com/tanbro/redis_func_cache/issues"
