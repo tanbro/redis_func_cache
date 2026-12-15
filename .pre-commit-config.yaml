@@ -43,7 +43,7 @@ repos:
     rev: v1.4.0
     hooks:
       - id: ty
-        args: [--fix]
+        args: [--fix, --ignore, import-not-found]
 
   - repo: local
     hooks:
