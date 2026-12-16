@@ -28,17 +28,17 @@ LARGE = 1 << 20  # 1 MiB
 class ObjectStorageOffload(BaseHandler):
     """Store big payloads in object storage; Redis keeps only a reference."""
 
-    def before_serialize(self, value, *, ctx: HandlerContext):
+    async def before_serialize_async(self, value, *, ctx: HandlerContext):
         payload = encode(value)  # your encoding, e.g. msgpack / HTML bytes
         if len(payload) <= LARGE:
             return False, value  # small: library serializes as usual
-        ref = object_store.put(payload, ctx.args)  # async app: also override the *_async methods
+        ref = await object_store.put(payload, ctx.args)
         return True, encode_ref(ref)  # large: write only the reference bytes
 
-    def before_deserialize(self, data, *, ctx: HandlerContext):
+    async def before_deserialize_async(self, data, *, ctx: HandlerContext):
         if not is_ref(data):
             return False, data  # small: library deserializes as usual
-        payload = object_store.get(decode_ref(data))
+        payload = await object_store.get(decode_ref(data))
         return True, decode(payload)  # reference: resolve to the final value
 
     # Every other hook — after_*, and all *_async methods — is inherited
@@ -59,14 +59,15 @@ cache = RedisFuncCache(
 # returns reference bytes, the handler downloads the payload, and the
 # caller receives the rendered page — unaware any of this happened.
 @cache
-def user_page(userid: str):
-    return render_user_page(userid)
+async def user_page(userid: str):
+    user = await get_ueser(userid)
+    return render_user_page(user)
 
 
 # Handlers can also be attached per function instead of cache-wide —
 # useful when only some functions return oversized payloads:
 @cache(handler=ObjectStorageOffload())
-def other_big_function(...): ...
+async def other_big_function(...): ...
 ```
 
 The offload logic lives in the two `before_*` methods; every other boundary is inherited
