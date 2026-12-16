@@ -47,6 +47,7 @@ Contents
    usage/quickstart
    usage/client-libraries
    usage/configuration
+   usage/modes-and-stats
    usage/eviction-policies
    usage/advanced-usage
    usage/handlers

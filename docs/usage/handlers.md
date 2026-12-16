@@ -1,10 +1,87 @@
 # Handlers: Extending the Serialization Boundaries
 
-When `serializer` is not enough — you need **async I/O**, **per-invocation context**, or the ability to **take over only one direction** while keeping the library's default on the other — pass a `handler` to the cache constructor.
+## The scenario: large return values in object storage
 
-A handler is an active extension point, not a passive callback: when it reports that it has handled a boundary, the library skips **all** of its own remaining steps on that side, including the corresponding `after_*` method.
+Your cached function returns a large payload — a generated report, a rendered page, a
+bundle of binary blobs — tens of megabytes per call. Storing it in Redis is expensive and
+pointless: the value is written once and read rarely, and Redis is paying RAM for it. What
+you actually want is: **Redis keeps only a small reference; the payload lives in S3-like
+object storage.**
+
+The `serializer` hook cannot do this:
+
+- its `serialize`/`deserialize` are **synchronous** — an S3 upload/download is async I/O;
+- it only transforms the **value** — it cannot decide by size, and it has no access to the
+  call context (`keys`, `hash_value`, `args`) you want to build a stable object key from;
+- it cannot take over **one direction only** — you want small values to keep flowing
+  through the library's default JSON path untouched.
+
+A `handler` solves exactly this. Here is the complete implementation:
+
+```python
+import redis
+from redis_func_cache import lru_t_policy, RedisFuncCache
+from redis_func_cache.handler import BaseHandler, HandlerContext
+
+LARGE = 1 << 20  # 1 MiB
+
+class ObjectStorageOffload(BaseHandler):
+    """Store big payloads in object storage; Redis keeps only a reference."""
+
+    def before_serialize(self, value, *, ctx: HandlerContext):
+        payload = encode(value)  # your encoding, e.g. msgpack / HTML bytes
+        if len(payload) <= LARGE:
+            return False, value  # small: library serializes as usual
+        ref = object_store.put(payload, ctx.args)  # async app: also override the *_async methods
+        return True, encode_ref(ref)  # large: write only the reference bytes
+
+    def before_deserialize(self, data, *, ctx: HandlerContext):
+        if not is_ref(data):
+            return False, data  # small: library deserializes as usual
+        payload = object_store.get(decode_ref(data))
+        return True, decode(payload)  # reference: resolve to the final value
+
+    # Every other hook — after_*, and all *_async methods — is inherited
+    # from BaseHandler as the exact pass-through the conventions prescribe.
+
+pool = redis.ConnectionPool.from_url("redis://")
+
+cache = RedisFuncCache(
+    __name__,
+    lru_t_policy,
+    factory=lambda: redis.Redis.from_pool(pool),
+    handler=ObjectStorageOffload(),
+)
+
+# Decorating looks completely normal — the handler is invisible at the call site.
+# First call: renders the page, uploads the payload to object storage,
+# and Redis stores only the reference bytes. Later calls: the cache hit
+# returns reference bytes, the handler downloads the payload, and the
+# caller receives the rendered page — unaware any of this happened.
+@cache
+def user_page(userid: str):
+    return render_user_page(userid)
+
+
+# Handlers can also be attached per function instead of cache-wide —
+# useful when only some functions return oversized payloads:
+@cache(handler=ObjectStorageOffload())
+def other_big_function(...): ...
+```
+
+The offload logic lives in the two `before_*` methods; every other boundary is inherited
+pass-through from [`BaseHandler`][]. The library never learns about object storage: it
+sees a small value on write and a final value on read. The rest of this page explains the
+machinery this example uses — the four boundaries, the conventions their return values
+follow, and the guarantees the library makes around them.
+
+A handler is an active extension point, not a passive callback: when it reports that it
+has handled a boundary, the library skips **all** of its own remaining steps on that side,
+including the corresponding `after_*` method.
 
 ## When to Use a Handler vs a Serializer
+
+The scenario above needed async I/O, size-based decisions and one-direction takeover — all handler territory. The full decision matrix:
 
 |                                                            | `serializer=(ser, des)` | `handler=`                        |
 | ---------------------------------------------------------- | ----------------------- | --------------------------------- |
@@ -165,51 +242,5 @@ Handlers are orthogonal to `ignore_backend_errors`, and handler errors are **ent
 2. Exceptions raised by a handler propagate to the caller. The library provides **no** retry, fallback, degradation, or error counting for handler failures. A handler that wants to degrade should catch its own exceptions and return `handled=False` (before-boundaries) or the original value (after-boundaries) to fall back to the library default.
 
 The library also performs **no** runtime validation of handler behavior — no shape checks at registration, no return-value checks at invocation. The type annotations on `HandlerProtocol` are the contract; mypy (or any type checker) is the enforcement.
-
-## Example: Offloading Large Values to Object Storage
-
-The offload logic lives in the two `before_*` methods; every other boundary is inherited pass-through from `BaseHandler`:
-
-```python
-import redis
-from redis_func_cache import lru_t_policy, RedisFuncCache
-from redis_func_cache.handler import BaseHandler, HandlerContext
-
-LARGE = 1 << 20  # 1 MiB
-
-class ObjectStorageOffload(BaseHandler):
-    """Store big payloads in object storage; Redis keeps only a reference."""
-
-    def before_serialize(self, value, *, ctx: HandlerContext):
-        payload = encode(value)  # your encoding, e.g. msgpack / HTML bytes
-        if len(payload) <= LARGE:
-            return False, value  # small: library serializes as usual
-        ref = object_store.put(payload, ctx.args)  # async app: also override the *_async methods
-        return True, encode_ref(ref)  # large: write only the reference bytes
-
-    def before_deserialize(self, data, *, ctx: HandlerContext):
-        if not is_ref(data):
-            return False, data  # small: library deserializes as usual
-        payload = object_store.get(decode_ref(data))
-        return True, decode(payload)  # reference: resolve to the final value
-
-    # Every other hook — after_*, and all *_async methods — is inherited
-    # from BaseHandler as the exact pass-through the conventions prescribe.
-
-pool = redis.ConnectionPool.from_url("redis://")
-
-cache = RedisFuncCache(
-    __name__,
-    lru_t_policy,
-    factory=lambda: redis.Redis.from_pool(pool),
-    handler=ObjectStorageOffload(),
-)
-
-# Or override per decorated function:
-@cache.decorate(handler=OtherHandler())
-def other_func(...): ...
-```
-
-The library never learns about object storage: it sees a small value on write and a final value on read.
 
 [`BaseHandler`]: redis_func_cache.handler.BaseHandler
