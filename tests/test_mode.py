@@ -3,6 +3,7 @@ from uuid import uuid4
 import pytest
 
 from redis_func_cache.cache import RedisFuncCache
+from redis_func_cache.exceptions import CacheMissError
 
 from ._catches import CACHES
 from ._mocks import patch_object
@@ -58,6 +59,68 @@ def test_no_cache(cache_name: str, cache: RedisFuncCache):
             mock_get.assert_called_once()
             mock_put.assert_not_called()
             assert result == val
+
+
+@pytest.mark.parametrize("cache_name,cache", CACHES.items())
+def test_read_only(cache_name: str, cache: RedisFuncCache):
+    """测试 read_only 上下文：命中读缓存不执行函数；未命中抛 CacheMissError 且不写入。"""
+
+    calls = []
+
+    @cache
+    def echo(x):
+        calls.append(x)
+        return x
+
+    val = uuid4().hex
+
+    # 未命中时进入 read_only：函数不执行，抛 CacheMissError，且不写缓存
+    with cache.read_only():
+        mode = cache.get_mode()
+        assert mode.read
+        assert not mode.write
+        assert not mode.exec
+        with pytest.raises(CacheMissError):
+            echo(val)
+    assert calls == []
+    assert cache.get_size() == 0
+
+    # 正常调用一次，填充缓存
+    assert echo(val) == val
+    assert calls == [val]
+
+    # 命中时进入 read_only：返回缓存值，函数不执行，也不写缓存
+    with patch_object(cache.policy, "put") as mock_put:
+        with cache.read_only():
+            assert echo(val) == val
+        mock_put.assert_not_called()
+    assert calls == [val]
+
+
+@pytest.mark.parametrize("cache_name,cache", CACHES.items())
+def test_write_only(cache_name: str, cache: RedisFuncCache):
+    """测试 write_only 上下文：不读缓存，函数照常执行并写入缓存。"""
+
+    @cache
+    def echo(x):
+        return x
+
+    val = uuid4().hex
+
+    # 预填充缓存
+    assert echo(val) == val
+
+    with cache.write_only():
+        mode = cache.get_mode()
+        assert not mode.read
+        assert mode.write
+        assert mode.exec
+        with patch_object(cache.policy, "get") as mock_get:
+            assert echo(val) == val
+            mock_get.assert_not_called()
+
+    # 结果已写入缓存
+    assert cache.get_size() == 1
 
 
 @pytest.mark.parametrize("cache_name,cache", CACHES.items())

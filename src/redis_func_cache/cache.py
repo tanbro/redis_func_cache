@@ -1222,12 +1222,17 @@ class RedisFuncCache(Generic[ClientT]):
 
 
                 with cache.read_only():
-                    # `func()` will NOT be executed, result is read from cache, and dose not write to cache
+                    # The result is read from cache; if the cache was missed,
+                    # `func()` is NOT executed and CacheMissError is raised.
                     result = func()
+
+        .. versionchanged:: 1.0
+            The function is no longer executed on a cache miss; instead,
+            :class:`CacheMissError` is raised (``exec`` is now ``False``).
 
         .. versionadded:: 0.5
         """
-        mode = replace(self._mode.get(), read=True, write=False)
+        mode = replace(self._mode.get(), read=True, write=False, exec=False)
         with self.mode_context(mode) as x:
             yield x
 
