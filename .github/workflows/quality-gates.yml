@@ -41,9 +41,13 @@ jobs:
       # both the cache key and the download URL.
       - name: Resolve latest lua-language-server release
         id: luals-version
+        env:
+          # Authenticate the API call: anonymous requests hit the rate limit
+          # and the job failed with a bare curl 403 before any check ran.
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="$(curl -sSfL https://api.github.com/repos/LuaLS/lua-language-server/releases/latest | jq -r .tag_name)"
+          tag="$(gh api repos/LuaLS/lua-language-server/releases/latest --jq .tag_name)"
           echo "LUALS_VERSION=${tag}" >> "${GITHUB_ENV}"
 
       - name: Cache lua-language-server

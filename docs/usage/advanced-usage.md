@@ -298,6 +298,30 @@ def some_func(*args, **kwargs): ...
 > The purpose of the hash algorithm is to ensure the isolation of cached return values for different function invocations.
 > Therefore, you can generate unique key names using any method, not just hashes.
 
+## Public vs. Internal API
+
+The **stable public interface** of [`RedisFuncCache`] is:
+
+- the constructor and its configuration properties (`maxsize`, `ttl`, `update_ttl`, ...);
+- `decorate` / `__call__` — the decorator;
+- the mode context managers: `mode_context`, `no_cache`, `read_only`, `write_only`;
+- `stats_context`;
+- the maintenance facade: `purge` / `apurge`, `vacuum` / `avacuum`, `get_size` / `aget_size`;
+- `policy` and `get_client` as introspection points.
+
+The following are **internal steps of `decorate`**, published as attributes only so that
+advanced users can compose programmatic caching without the decorator:
+`exec` / `aexec`, `make_bound`, `prepare`, `serialize`, `deserialize`. Their signatures
+may change in any release **without a deprecation cycle** — do not build on them
+expecting stability. The same caveat applies to the `Policy` methods that take an
+adapter or raw key names (the `*_one_pair` / `*_all_pairs` family and `get` / `put` /
+`locate`).
+
+> ⚠️ **Warning:**\
+> If you use `exec` / `aexec` directly today, pin the package version: their argument
+> assembly (bound arguments, serializer pair, options) mirrors `decorate`'s wrapper and
+> is not a promised contract.
+
 [redis]: https://redis.io/ "Redis is an in-memory data store used by millions of developers as a cache"
 [json]: https://www.json.org/ "JSON (JavaScript Object Notation) is a lightweight data-interchange format."
 [`pickle`]: https://docs.python.org/library/pickle.html "The pickle module implements binary protocols for serializing and de-serializing a Python object structure."

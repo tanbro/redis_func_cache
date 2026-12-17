@@ -78,6 +78,26 @@ class RedisFuncCache(Generic[ClientT]):
     - The `serializer` parameter can be a string or a pair of callables.
     - If a callable factory is provided via the `factory` parameter, it will be invoked every time the redis client is accessed.
     - The cache supports both synchronous and asynchronous Redis clients, but the decorated function must match the redis client's async/sync nature.
+
+    **Public vs. internal surface** — the stable public interface of this class is:
+
+    - the constructor and its configuration properties (`maxsize`, `ttl`, `update_ttl`, ...),
+    - :meth:`decorate` / :meth:`__call__` (the decorator),
+    - the mode context managers: :meth:`mode_context`, :meth:`no_cache`, :meth:`read_only`, :meth:`write_only`,
+    - :meth:`stats_context`,
+    - the maintenance facade: :meth:`purge`, :meth:`apurge`, :meth:`vacuum`, :meth:`avacuum`, :meth:`get_size`, :meth:`aget_size`,
+    - :attr:`policy` and :meth:`get_client` as introspection points.
+
+    The following are **internal steps of :meth:`decorate`, published as attributes only
+    so that advanced users can compose programmatic caching without the decorator**:
+    :meth:`exec`, :meth:`aexec`, :meth:`make_bound`, :meth:`prepare`, :meth:`serialize`,
+    :meth:`deserialize`. Their signatures may change in any release **without a
+    deprecation cycle** — do not build on them expecting stability. (The same caveat
+    applies to methods of :class:`~redis_func_cache.policies.Policy` that take an
+    adapter or raw key names.)
+
+    .. versionadded:: 1.1
+        The stability boundary is declared in documentation; no name was renamed.
     """
 
     @dataclass
@@ -198,7 +218,9 @@ class RedisFuncCache(Generic[ClientT]):
                     client it produces must address the same logical Redis dataset.
                     Creating a brand-new connection per call leaks connections, and
                     rotating servers silently scatters cache keys and maintenance
-                    operations across servers.
+                    operations across servers. Clients returned by the factory must
+                    be hashable and weakly referenceable: Lua script invocation state
+                    is cached per client instance.
 
                 .. versionadded:: 0.7
 
@@ -440,6 +462,11 @@ class RedisFuncCache(Generic[ClientT]):
     def get_client(self) -> ClientT:
         """Get the redis client instance used in the cache.
 
+        .. admonition:: Internal
+            :class: warning
+
+            No stability guarantee; the signature may change without deprecation.
+
         Returns:
             The redis client instance used in the cache.
 
@@ -488,6 +515,11 @@ class RedisFuncCache(Generic[ClientT]):
     def serialize(self, value: Any, serializer: SerializerT | None = None) -> bytes:
         """Serialize the return value of the decorated function.
 
+        .. admonition:: Internal
+            :class: warning
+
+            No stability guarantee; the signature may change without deprecation.
+
         The decorated function's return value is serialized to string or bytes and then stored in Redis when cached, and deserialized back to a Python object when retrieved.
 
         Args:
@@ -503,6 +535,11 @@ class RedisFuncCache(Generic[ClientT]):
 
     def deserialize(self, data: Encoded, deserializer: DeserializerT | None = None) -> Any:
         """Deserialize the return value of the decorated function.
+
+        .. admonition:: Internal
+            :class: warning
+
+            No stability guarantee; the signature may change without deprecation.
 
         Args:
             data: The serialized data to be deserialized.
@@ -543,6 +580,11 @@ class RedisFuncCache(Generic[ClientT]):
 
         Returns :data:`None` when no filter is requested, so functions without
         ``excludes`` keep using all arguments.
+
+        .. admonition:: Internal
+            :class: warning
+
+            No stability guarantee; the signature may change without deprecation.
         """
         if not excludes and not excludes_positional:
             return None
@@ -609,6 +651,11 @@ class RedisFuncCache(Generic[ClientT]):
         Used for the handler context; the same identity is passed to the
         policy's get/put call via ``located`` so it is computed exactly once
         per invocation.
+
+        .. admonition:: Internal
+            :class: warning
+
+            No stability guarantee; the signature may change without deprecation.
         """
         return self._policy.locate(self.prefix, self.name, user_function, args, kwds)
 
@@ -626,6 +673,13 @@ class RedisFuncCache(Generic[ClientT]):
         **options,
     ) -> Any:
         """Execute the given user function with the provided arguments.
+
+        .. admonition:: Internal
+            :class: warning
+
+            No stability guarantee; the signature may change without deprecation.
+            This is the sync execution pipeline behind :meth:`decorate`; callers
+            must assemble the arguments exactly as its wrapper does.
 
         Args:
             user_function: The user function to execute.
@@ -792,7 +846,13 @@ class RedisFuncCache(Generic[ClientT]):
         handler: HandlerProtocol | None = None,
         **options,
     ) -> Any:
-        """Asynchronous version of :meth:`.exec`"""
+        """Asynchronous version of :meth:`.exec`
+
+        .. admonition:: Internal
+            :class: warning
+
+            No stability guarantee; the signature may change without deprecation.
+        """
         mode = self._mode.get()
         stats = self._stats.get()
         if ignore_backend_errors is None:

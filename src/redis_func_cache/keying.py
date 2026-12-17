@@ -164,7 +164,9 @@ class Keying(ABC):
             adapter: The synchronous adapter built from the bound cache's client.
             prefix: The cache's key prefix.
             name: The cache's name.
-            batch_size: The number of keys per deletion command.
+            batch_size: The number of keys per deletion command. Only consumed by
+                the multiple-keying variants; the single variants delete the
+                static key pair in one command and ignore this parameter.
 
         Returns:
             Number of keys deleted.
