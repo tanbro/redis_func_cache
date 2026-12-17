@@ -6,12 +6,6 @@
 
 ## v1.0.b1 (unreleased)
 
-- 💔 **Breaking:**
-  - Client libraries move to extras: `redis_func_cache[redis]` (redis-py ≥ 5.2, < 9), `[valkey]` (valkey-py ≥ 6.1), `[glide]` (valkey-glide ≥ 2.0); serializer extras unchanged. A bare install imports but raises `ImportError` at first cache use.
-  - The core no longer imports any client library — it talks to the adapters of `redis_func_cache.adapters` (`SyncAdapter` / `AsyncAdapter`). Script invocation state is memoized inside the adapter (`run_script`); `Scripts` is pure declaration. `redis_func_cache.utils` is dissolved (`fingerprint` helpers → `fingerprint`, Lua reader → `scripts`).
-  - Renames: `redis_client=` → `client=`, `get_redis_client()` → `get_client()` (its pre-v1.0 name), `disable_rw()` → `no_cache()`, policy `backend:` parameters → `adapter:`. Type aliases are made family-neutral without the `T` suffix (`SyncClient` / `AsyncClient` / `Client`, `Key`, `KeyName`, `HashValue`, `Encodable`, `Encoded`, `ScriptText`, `CallableT`); the old spellings are removed, and the `ClientT` type variable is now **bounded** by `Client`.
-  - Within-cycle names from v1.0.a1 / v1.0.a2 (see below) are adjusted without transition.
-
 - ✨ **New:**
   - **valkey-py and valkey-glide support**, each with its own backend adapter; the full test suite runs once per client family against that family's server (`FUNC_CACHE_TEST_BACKEND=redis|valkey|glide`; CI runs all three). Field-level TTL requires Valkey ≥ 9.0.
   - **Adapter layer** (`redis_func_cache.adapters`): the single seam to client libraries — six-method IO contract (`run_script`, `scan_iter`, `delete`, `unlink`, `scard`, `zcard`), sync/async invariant enforcement, per-client script memoization. `ignore_backend_errors` catches the error bases of all installed families; deserializers accept `str` payloads (`decode_responses=True`).
@@ -20,6 +14,12 @@
     - **Random admission LRU-T** (`lru_tr_policy`): new insertions rejected with probability `p` (0.5 in presets); decorator kwarg `reject_p`. Requires Redis ≥ 7.0.
     - **Hyperbolic** (`hyperbolic_policy`): LFU with aging, score `log(freq + 1) / (age + 1) ^ 0.25`, last-access clock. Requires Redis ≥ 6.2.
   - `RedisFuncCache` docstring now declares the **public vs. internal API boundary**: `exec` / `aexec` / `make_bound` / `prepare` / `serialize` / `deserialize` carry no stability guarantee (executable guard in `tests/test_api_surface.py`).
+
+- 💔 **Breaking:**
+  - Client libraries move to extras: `redis_func_cache[redis]` (redis-py ≥ 5.2, < 9), `[valkey]` (valkey-py ≥ 6.1), `[glide]` (valkey-glide ≥ 2.0); serializer extras unchanged. A bare install imports but raises `ImportError` at first cache use.
+  - The core no longer imports any client library — it talks to the adapters of `redis_func_cache.adapters` (`SyncAdapter` / `AsyncAdapter`). Script invocation state is memoized inside the adapter (`run_script`); `Scripts` is pure declaration. `redis_func_cache.utils` is dissolved (`fingerprint` helpers → `fingerprint`, Lua reader → `scripts`).
+  - Renames: `redis_client=` → `client=`, `get_redis_client()` → `get_client()` (its pre-v1.0 name), `disable_rw()` → `no_cache()`, policy `backend:` parameters → `adapter:`. Type aliases are made family-neutral without the `T` suffix (`SyncClient` / `AsyncClient` / `Client`, `Key`, `KeyName`, `HashValue`, `Encodable`, `Encoded`, `ScriptText`, `CallableT`); the old spellings are removed, and the `ClientT` type variable is now **bounded** by `Client`.
+  - Within-cycle names from v1.0.a1 / v1.0.a2 (see below) are adjusted without transition.
 
 - 🐞 **Fixes:**
   - GDSF `cost` guard requires a finite positive number (`inf`/NaN rejected — an infinite score could never be evicted).
