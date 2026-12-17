@@ -8,7 +8,9 @@ on:
     tags: ["*"]
 
 permissions:
-  contents: read
+  # `contents: write` lets the publish job create the GitHub Release on the
+  # pushed tag; `id-token: write` stays for PyPI trusted publishing.
+  contents: write
   # Trusted publishing: the publish job exchanges a workflow-issued OIDC
   # token with PyPI instead of a long-lived PYPI_API_TOKEN secret.
   id-token: write
@@ -89,3 +91,13 @@ jobs:
 
       - name: Publish package distributions to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
+
+      - name: Create GitHub Release on the tag
+        # Without an explicit step, a pushed tag never produces a Release
+        # entry. `generate_release_notes` appends the auto-generated
+        # changelog; the release body itself comes from the annotated tag
+        # message (softprops defaults to it when `body` is unset).
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
