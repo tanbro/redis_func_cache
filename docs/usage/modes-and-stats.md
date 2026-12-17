@@ -9,7 +9,7 @@ changing your decorated functions:
   executions and errors for the calls made inside a scope.
 
 Both are built on a [ContextVar](https://docs.python.org/3/library/contextvars.html#contextvars.ContextVar):
-the active mode and the active stats object are *contextual* — each thread and each async
+the active mode and the active stats object are _contextual_ — each thread and each async
 task maintains its own independent state, so one context can never interfere with another.
 
 ## Cache Mode
@@ -56,12 +56,12 @@ with cache.no_cache():
 
 Semantics per flag combination (with the default `exec=True`):
 
-| Context            | `read` | `write` | On hit                     | On miss                                     |
-| ------------------ | ------ | ------- | -------------------------- | ------------------------------------------- |
-| default            | ✅     | ✅      | cached value returned      | function executed, result written           |
-| `write_only()`     | ❌     | ✅      | —                          | function executed, result written           |
-| `read_only()`      | ✅     | ❌      | cached value returned      | [`CacheMissError`][] raised                 |
-| `no_cache()`       | ❌     | ❌      | —                          | function executed, nothing stored or read   |
+| Context        | `read` | `write` | On hit                | On miss                                   |
+| -------------- | ------ | ------- | --------------------- | ----------------------------------------- |
+| default        | ✅     | ✅      | cached value returned | function executed, result written         |
+| `write_only()` | ❌     | ✅      | —                     | function executed, result written         |
+| `read_only()`  | ✅     | ❌      | cached value returned | [`CacheMissError`][] raised               |
+| `no_cache()`   | ❌     | ❌      | —                     | function executed, nothing stored or read |
 
 Notes:
 
@@ -139,20 +139,20 @@ stats.hit  # counts both scopes
 
 Counter semantics:
 
-| Counter | Incremented when                                                          |
-| ------- | ------------------------------------------------------------------------- |
-| `count` | every cache operation attempt (once per call into a decorated function)   |
-| `read`  | a cache get is attempted (only when mode allows reading)                  |
-| `write` | a cache put completes successfully                                        |
-| `hit`   | a get finds the entry                                                     |
-| `miss`  | a get finds nothing                                                       |
-| `exec`  | the user function is executed                                             |
-| `err`   | a backend error is swallowed because `ignore_backend_errors` is enabled   |
+| Counter | Incremented when                                                        |
+| ------- | ----------------------------------------------------------------------- |
+| `count` | every cache operation attempt (once per call into a decorated function) |
+| `read`  | a cache get is attempted (only when mode allows reading)                |
+| `write` | a cache put completes successfully                                      |
+| `hit`   | a get finds the entry                                                   |
+| `miss`  | a get finds nothing                                                     |
+| `exec`  | the user function is executed                                           |
+| `err`   | a backend error is swallowed because `ignore_backend_errors` is enabled |
 
 `err` connects to error tolerance: with `ignore_backend_errors=True` a failing Redis never
 takes the application down, and each swallowed read/write failure shows up here (see
 [Configuration — Error Tolerance](configuration.md#error-tolerance)). Errors that are
-*not* swallowed still propagate to the caller and are not counted.
+_not_ swallowed still propagate to the caller and are not counted.
 
 Statistics observe; they never alter behavior. Running with `stats_context()` costs only
 the counter increments — no extra Redis round trips.
@@ -163,7 +163,6 @@ the counter increments — no extra Redis round trips.
 - [Configuration — Error Tolerance](configuration.md#error-tolerance) — `ignore_backend_errors` and `Stats.err`.
 - [Considerations](considerations.md) — ContextVar isolation guarantees.
 
-[`RedisFuncCache`]: redis_func_cache.cache.RedisFuncCache
 [`Stats`]: redis_func_cache.cache.RedisFuncCache.Stats
 [`get_mode()`]: redis_func_cache.cache.RedisFuncCache.get_mode
 [`CacheMissError`]: redis_func_cache.exceptions.CacheMissError
