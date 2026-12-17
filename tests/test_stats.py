@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 
-from redis_func_cache.cache import RedisFuncCache
+from redis_func_cache.cache import RedisFuncCache, Stats
 
 from ._catches import ASYNC_CACHES, CACHES, MULTI_CACHES
 
@@ -169,7 +169,7 @@ def test_stats_context_reuse_stats_object(cache_name: str, cache: RedisFuncCache
     val = uuid4().hex
 
     # 创建一个 Stats 对象并在多个上下文中重用它
-    stats = RedisFuncCache.Stats()
+    stats = Stats()
 
     # 第一个上下文
     with cache.stats_context(stats) as s:

@@ -30,7 +30,8 @@ if TYPE_CHECKING:  # pragma: no cover
     from .typing import AsyncAdapter, AsyncClient, Client, Key, SyncAdapter, SyncClient
 
 
-__all__ = ("RedisFuncCache",)
+__all__ = ("DEFAULT_MODE", "Mode", "RedisFuncCache", "Stats")
+
 
 _FORBIDDEN_KEY_CHARS = frozenset("*?[]\\{}")
 """Characters rejected in ``name`` / ``prefix`` key fragments.
@@ -99,46 +100,6 @@ class RedisFuncCache(Generic[ClientT]):
     .. versionadded:: 1.1
         The stability boundary is declared in documentation; no name was renamed.
     """
-
-    @dataclass
-    class Mode:
-        """A :func:`dataclasses.dataclass` for cache operation mode flags.
-
-        Defines how the cache behaves when executing decorated functions.
-
-        .. versionadded:: 0.5
-        """
-
-        read: bool = True
-        """Allow reading from cache backend"""
-        write: bool = True
-        """Allow writing to cache backend"""
-        exec: bool = True
-        """Allow function execution"""
-
-    _DEFAULT_MODE = Mode()
-
-    @dataclass
-    class Stats:
-        """A :func:`dataclasses.dataclass` for cache operation statistics.
-
-        .. versionadded:: 0.5
-        """
-
-        count: int = 0
-        """Number of cache operations"""
-        read: int = 0
-        """Number of read operations"""
-        write: int = 0
-        """Number of write operations"""
-        exec: int = 0
-        """Number of function execution operations"""
-        miss: int = 0
-        """Number of cache misses"""
-        hit: int = 0
-        """Number of cache hits"""
-        err: int = 0
-        """Number of errors"""
 
     def __init__(
         self,
@@ -351,8 +312,8 @@ class RedisFuncCache(Generic[ClientT]):
         # other arguments
         self.serializer = serializer
         self._handler = handler
-        self._mode: ContextVar[RedisFuncCache.Mode] = ContextVar("mode", default=self._DEFAULT_MODE)
-        self._stats: ContextVar[RedisFuncCache.Stats | None] = ContextVar("stats", default=None)
+        self._mode: ContextVar[Mode] = ContextVar("mode", default=DEFAULT_MODE)
+        self._stats: ContextVar[Stats | None] = ContextVar("stats", default=None)
 
     @property
     def name(self) -> str:
@@ -1186,7 +1147,7 @@ class RedisFuncCache(Generic[ClientT]):
 
     __call__ = decorate
 
-    def get_mode(self) -> RedisFuncCache.Mode:
+    def get_mode(self) -> Mode:
         """Return a **copy** of the cache mode.
 
         The cache mode inside the class instance is contextual variable, which is thread local and thread safe.
@@ -1195,20 +1156,20 @@ class RedisFuncCache(Generic[ClientT]):
         """
         return copy(self._mode.get())
 
-    def set_mode(self, mode: RedisFuncCache.Mode) -> Token[RedisFuncCache.Mode]:
+    def set_mode(self, mode: Mode) -> Token[Mode]:
         """
         .. versionadded:: 0.5
         """
         return self._mode.set(mode)
 
-    def reset_mode(self, token: Token[RedisFuncCache.Mode]):
+    def reset_mode(self, token: Token[Mode]):
         """
         .. versionadded:: 0.5
         """
         self._mode.reset(token)
 
     @contextmanager
-    def mode_context(self, mode: RedisFuncCache.Mode) -> Generator[RedisFuncCache.Mode]:
+    def mode_context(self, mode: Mode) -> Generator[Mode]:
         """A context manager to control cache behavior.
 
         This context manager allows you to temporarily change cache mode flags.
@@ -1242,7 +1203,7 @@ class RedisFuncCache(Generic[ClientT]):
             self._mode.reset(token)
 
     @contextmanager
-    def no_cache(self) -> Generator[RedisFuncCache.Mode]:
+    def no_cache(self) -> Generator[Mode]:
         """A context manager who disables the cache read and write temporarily.
 
         This will disable the cache read and write, as if there is no cache.
@@ -1266,7 +1227,7 @@ class RedisFuncCache(Generic[ClientT]):
             yield x
 
     @contextmanager
-    def read_only(self) -> Generator[RedisFuncCache.Mode]:
+    def read_only(self) -> Generator[Mode]:
         """A context manager that only reads from cache but does not write to cache.
 
         It doesn't execute the function if the cache was hit.
@@ -1297,7 +1258,7 @@ class RedisFuncCache(Generic[ClientT]):
             yield x
 
     @contextmanager
-    def write_only(self) -> Generator[RedisFuncCache.Mode]:
+    def write_only(self) -> Generator[Mode]:
         """A context manager that bypasses cache retrieval but still writes the result to cache.
 
         Example:
@@ -1319,7 +1280,7 @@ class RedisFuncCache(Generic[ClientT]):
             yield x
 
     @contextmanager
-    def stats_context(self, stats: RedisFuncCache.Stats | None = None) -> Generator[RedisFuncCache.Stats]:
+    def stats_context(self, stats: Stats | None = None) -> Generator[Stats]:
         """A context manager that yields a :class:`Stats` object.
 
         Args:
@@ -1328,7 +1289,7 @@ class RedisFuncCache(Generic[ClientT]):
         .. versionadded:: 0.5
         """
         if stats is None:
-            stats = RedisFuncCache.Stats()
+            stats = Stats()
         token = self._stats.set(stats)
         try:
             yield stats
@@ -1417,3 +1378,46 @@ class RedisFuncCache(Generic[ClientT]):
         """
         adapter = self._create_async_adapter(client)
         return await self._policy.avacuum_all_pairs(adapter, self.prefix, self.name, batch_size)
+
+
+@dataclass
+class Mode:
+    """A :func:`dataclasses.dataclass` for cache operation mode flags.
+
+    Defines how the cache behaves when executing decorated functions.
+
+    .. versionadded:: 0.5
+    """
+
+    read: bool = True
+    """Allow reading from cache backend"""
+    write: bool = True
+    """Allow writing to cache backend"""
+    exec: bool = True
+    """Allow function execution"""
+
+
+DEFAULT_MODE = Mode()
+
+
+@dataclass
+class Stats:
+    """A :func:`dataclasses.dataclass` for cache operation statistics.
+
+    .. versionadded:: 0.5
+    """
+
+    count: int = 0
+    """Number of cache operations"""
+    read: int = 0
+    """Number of read operations"""
+    write: int = 0
+    """Number of write operations"""
+    exec: int = 0
+    """Number of function execution operations"""
+    miss: int = 0
+    """Number of cache misses"""
+    hit: int = 0
+    """Number of cache hits"""
+    err: int = 0
+    """Number of errors"""
