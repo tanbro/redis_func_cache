@@ -10,7 +10,7 @@ supersedes the old one — existing ADRs are never edited in place.
 | 2   | [Hyperbolic (LFU-with-aging) Eviction Policy][adr-0002]     | Accepted | 2026-09-29 |
 | 3   | [GDSF Eviction Policy][adr-0003]                            | Accepted | 2026-09-29 |
 | 4   | [Random Admission Policy][adr-0004]                         | Accepted | 2026-09-29 |
-| 5   | [Handler System][adr-0005]                                  | Accepted | 2026-09-22 |
+| 5   | [Handler System][adr-0005]                                  | Partially superseded by [8][adr-0008] | 2026-09-22 |
 | 6   | [Purging Cache Structures Without Blocking Redis][adr-0006] | Accepted | 2026-09-20 |
 | 7   | [Vacuuming Expired Per-Field Cache Entries][adr-0007]       | Accepted | 2026-09-20 |
 | 8   | [Split the Handler Protocols by Execution Path][adr-0008]   | Accepted | 2026-12-22 |

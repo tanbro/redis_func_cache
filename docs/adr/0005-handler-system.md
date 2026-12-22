@@ -1,6 +1,6 @@
 # ADR 0005: Handler system
 
-- Status: Accepted
+- Status: Accepted; method-naming aspect superseded by [ADR 0008](0008-split-handler-protocols-by-path.md)
 - Date: 2026-09-22
 
 > **Usage documentation:** how to write and register a handler — the four
