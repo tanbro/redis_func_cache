@@ -1,15 +1,19 @@
-"""Handler system: protocol and call context.
+"""Handler system: protocols and call context.
 
 A handler intervenes at the four serialization boundaries of the cache —
 before/after the library serializes a value on the write path, and
-before/after it deserializes bytes on the read path — with paired sync and
-``*_async`` methods for the two execution paths.
+before/after it deserializes bytes on the read path. The two execution
+paths are served by separate protocol/base-class pairs with identical
+method names: :class:`HandlerProtocol` and :class:`BaseHandler` for the
+synchronous path, :class:`AsyncHandlerProtocol` and :class:`AsyncBaseHandler`
+for the asynchronous path. A method on the asynchronous path is the
+``async def`` twin of its synchronous namesake.
 
-:class:`HandlerProtocol` is a pure structural protocol: it carries no
+The protocols are pure structural contracts: they carry no
 implementations. An implementation conforms by matching its signatures;
 the type annotations are the contract, enforced by static checking.
-:class:`BaseHandler` is an optional concrete base class whose methods are
-all pass-through defaults: subclass it and override only the hooks you
+The base classes are optional concrete counterparts whose methods are
+all pass-through defaults: subclass one and override only the hooks you
 care about, instead of writing pass-through placeholders by hand.
 """
 
@@ -21,7 +25,13 @@ from typing import Any, Protocol
 
 from .typing import Encodable, Encoded, HashValue, Key
 
-__all__ = ("BaseHandler", "HandlerContext", "HandlerProtocol")
+__all__ = (
+    "AsyncBaseHandler",
+    "AsyncHandlerProtocol",
+    "BaseHandler",
+    "HandlerContext",
+    "HandlerProtocol",
+)
 
 
 @dataclass(frozen=True)
@@ -69,16 +79,16 @@ class HandlerProtocol(Protocol):
     - ``after_deserialize``: post-process the deserialized value (e.g.
       enrich, validate, convert) before it is returned to the caller.
 
-    Each boundary exists in two flavors, forming two groups: the plain
-    names serve the synchronous execution path, the ``*_async`` coroutine
-    functions serve the asynchronous path. There is no fallback between
-    them. An implementation provides at least one group — the one its
-    execution path uses — and the other group, if unused, may be kept as
-    ``raise NotImplementedError`` placeholders. Within a provided group
-    every method is defined; a method with nothing to do still returns
-    explicitly, passing its input through unchanged (see the return
-    conventions below). Subclassing :class:`BaseHandler` replaces all of
-    this placeholder bookkeeping with inherited pass-through defaults.
+    A handler serves one execution path: a handler for the synchronous
+    path implements the four methods below as plain functions (see
+    :class:`AsyncHandlerProtocol` for the asynchronous counterpart, whose
+    methods are ``async def`` with identical names and semantics). There
+    is no fallback between the paths. Within a served path every method is
+    defined; a method with nothing to do still returns explicitly, passing
+    its input through unchanged (see the return conventions below).
+    Subclassing :class:`BaseHandler` or :class:`AsyncBaseHandler` replaces
+    all of this placeholder bookkeeping with inherited pass-through
+    defaults.
 
     Return conventions differ between the two halves:
 
@@ -167,19 +177,37 @@ class HandlerProtocol(Protocol):
         """
         ...
 
-    async def before_serialize_async(self, value: Any, *, ctx: HandlerContext) -> tuple[bool, Any]:
-        """Async-path counterpart of :meth:`before_serialize` (coroutine function)."""
+
+class AsyncHandlerProtocol(Protocol):
+    """Asynchronous-path counterpart of :class:`HandlerProtocol`.
+
+    The four hooks have identical names, signatures (modulo
+    ``async def``) and return conventions as their synchronous
+    counterparts; see :class:`HandlerProtocol` for the full contract —
+    the boundaries, the ``(handled, value)`` convention of ``before_*``
+    methods and the direct-return convention of ``after_*`` methods apply
+    verbatim. Each method below is the ``async def`` twin of its
+    synchronous namesake, invoked only by the asynchronous execution path
+    of an async cache.
+
+    The protocol is purely structural: an implementation does not need to
+    inherit from this class.
+    """
+
+    async def before_serialize(self, value: Any, *, ctx: HandlerContext) -> tuple[bool, Any]:
+        """Async-path counterpart of :meth:`HandlerProtocol.before_serialize`."""
         ...
 
-    async def after_serialize_async(self, value: Encodable, *, ctx: HandlerContext) -> Any:
-        """Async-path counterpart of :meth:`after_serialize` (coroutine function)."""
-
-    async def before_deserialize_async(self, value: Encoded, *, ctx: HandlerContext) -> tuple[bool, Any]:
-        """Async-path counterpart of :meth:`before_deserialize` (coroutine function)."""
+    async def after_serialize(self, value: Encodable, *, ctx: HandlerContext) -> Any:
+        """Async-path counterpart of :meth:`HandlerProtocol.after_serialize`."""
         ...
 
-    async def after_deserialize_async(self, value: Any, *, ctx: HandlerContext) -> Any:
-        """Async-path counterpart of :meth:`after_deserialize` (coroutine function)."""
+    async def before_deserialize(self, value: Encoded, *, ctx: HandlerContext) -> tuple[bool, Any]:
+        """Async-path counterpart of :meth:`HandlerProtocol.before_deserialize`."""
+        ...
+
+    async def after_deserialize(self, value: Any, *, ctx: HandlerContext) -> Any:
+        """Async-path counterpart of :meth:`HandlerProtocol.after_deserialize`."""
         ...
 
 
@@ -190,14 +218,8 @@ class BaseHandler:
     hooks pass their input through unchanged, which is exactly the
     "nothing to do" behavior the conventions in :class:`HandlerProtocol`
     prescribe. The class is instantiable on its own, and a bare instance
-    behaves as a no-op handler.
-
-    The plain methods serve the synchronous execution path and the
-    ``*_async`` coroutine methods the asynchronous path, mirroring the
-    protocol. There is no fallback between the two groups: a synchronous
-    decorated function only ever sees the plain methods, and an
-    asynchronous one only the ``*_async`` coroutines, so overriding a
-    single group is enough for that path.
+    behaves as a no-op handler for the synchronous execution path. For the
+    asynchronous path, subclass :class:`AsyncBaseHandler` instead.
     """
 
     def before_serialize(self, value: Any, *, ctx: HandlerContext) -> tuple[bool, Any]:
@@ -216,18 +238,28 @@ class BaseHandler:
         """Pass-through: return ``value`` unchanged."""
         return value
 
-    async def before_serialize_async(self, value: Any, *, ctx: HandlerContext) -> tuple[bool, Any]:
+
+class AsyncBaseHandler:
+    """Asynchronous-path counterpart of :class:`BaseHandler`.
+
+    Subclass it and override only the hooks you care about — inherited
+    hooks pass their input through unchanged, exactly like the synchronous
+    :class:`BaseHandler`, but as coroutine functions. A bare instance
+    behaves as a no-op handler for the asynchronous execution path.
+    """
+
+    async def before_serialize(self, value: Any, *, ctx: HandlerContext) -> tuple[bool, Any]:
         """Async pass-through: report unhandled, return ``value`` unchanged."""
         return False, value
 
-    async def after_serialize_async(self, value: Encodable, *, ctx: HandlerContext) -> Any:
+    async def after_serialize(self, value: Encodable, *, ctx: HandlerContext) -> Any:
         """Async pass-through: return ``value`` unchanged."""
         return value
 
-    async def before_deserialize_async(self, value: Encoded, *, ctx: HandlerContext) -> tuple[bool, Any]:
+    async def before_deserialize(self, value: Encoded, *, ctx: HandlerContext) -> tuple[bool, Any]:
         """Async pass-through: report unhandled, return ``value`` unchanged."""
         return False, value
 
-    async def after_deserialize_async(self, value: Any, *, ctx: HandlerContext) -> Any:
+    async def after_deserialize(self, value: Any, *, ctx: HandlerContext) -> Any:
         """Async pass-through: return ``value`` unchanged."""
         return value

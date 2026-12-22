@@ -13,6 +13,7 @@ supersedes the old one — existing ADRs are never edited in place.
 | 5   | [Handler System][adr-0005]                                  | Accepted | 2026-09-22 |
 | 6   | [Purging Cache Structures Without Blocking Redis][adr-0006] | Accepted | 2026-09-20 |
 | 7   | [Vacuuming Expired Per-Field Cache Entries][adr-0007]       | Accepted | 2026-09-20 |
+| 8   | [Split the Handler Protocols by Execution Path][adr-0008]   | Accepted | 2026-12-22 |
 
 [adr-0001]: 0001-eviction-policy-roadmap.md
 [adr-0002]: 0002-hyperbolic-eviction-policy.md
@@ -21,3 +22,4 @@ supersedes the old one — existing ADRs are never edited in place.
 [adr-0005]: 0005-handler-system.md
 [adr-0006]: 0006-purge-scan-unlink.md
 [adr-0007]: 0007-field-ttl-vacuum.md
+[adr-0008]: 0008-split-handler-protocols-by-path.md

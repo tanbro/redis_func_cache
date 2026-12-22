@@ -10,7 +10,7 @@ import pytest
 import pytest_asyncio
 
 from redis_func_cache import RedisFuncCache, lru_policy
-from redis_func_cache.handler import BaseHandler, HandlerContext, HandlerProtocol
+from redis_func_cache.handler import AsyncBaseHandler, BaseHandler, HandlerContext, HandlerProtocol
 
 from ._catches import ASYNC_REDIS_FACTORY, REDIS_FACTORY
 from ._mocks import patch_object
@@ -49,21 +49,6 @@ class RecordingHandler:
         self.contexts.append(ctx)
         return self._result("after_deserialize", value)
 
-    # Asynchronous handlers are not implemented,
-    # but below coroutines MUST be defined to fit the HandlerProtocol!
-
-    async def before_serialize_async(self, value, *, ctx: HandlerContext):
-        raise NotImplementedError("asynchronous handler not implemented")
-
-    async def before_deserialize_async(self, data, *, ctx: HandlerContext):
-        raise NotImplementedError("asynchronous handler not implemented")
-
-    async def after_serialize_async(self, data, *, ctx: HandlerContext):
-        raise NotImplementedError("asynchronous handler not implemented")
-
-    async def after_deserialize_async(self, value, *, ctx: HandlerContext):
-        raise NotImplementedError("asynchronous handler not implemented")
-
 
 class AsyncRecordingHandler:
     """Async variant of :class:`RecordingHandler`."""
@@ -78,22 +63,22 @@ class AsyncRecordingHandler:
             return self.results[name]
         return default
 
-    async def before_serialize_async(self, value, *, ctx):
+    async def before_serialize(self, value, *, ctx):
         self.calls.append(("before_serialize", value))
         self.contexts.append(ctx)
         return self._result("before_serialize", (False, value))
 
-    async def after_serialize_async(self, value, *, ctx):
+    async def after_serialize(self, value, *, ctx):
         self.calls.append(("after_serialize", value))
         self.contexts.append(ctx)
         return self._result("after_serialize", value)
 
-    async def before_deserialize_async(self, value, *, ctx):
+    async def before_deserialize(self, value, *, ctx):
         self.calls.append(("before_deserialize", value))
         self.contexts.append(ctx)
         return self._result("before_deserialize", (False, value))
 
-    async def after_deserialize_async(self, value, *, ctx):
+    async def after_deserialize(self, value, *, ctx):
         self.calls.append(("after_deserialize", value))
         self.contexts.append(ctx)
         return self._result("after_deserialize", value)
@@ -414,7 +399,7 @@ async def test_async_unsupported_boundary_raises_not_implemented(async_cache: Re
     """A handler raising NotImplementedError propagates unchanged — no library error handling for handler failures."""
 
     class PartialAsyncHandler:
-        async def before_serialize_async(self, value, *, ctx):
+        async def before_serialize(self, value, *, ctx):
             raise NotImplementedError()
 
     c = _make_async_cache(PartialAsyncHandler())
@@ -586,13 +571,13 @@ class RecordingSubHandler(BaseHandler):
         return value
 
 
-class RecordingAsyncSubHandler(BaseHandler):
-    """A :class:`BaseHandler` subclass overriding a single async hook."""
+class RecordingAsyncSubHandler(AsyncBaseHandler):
+    """An :class:`AsyncBaseHandler` subclass overriding a single async hook."""
 
     def __init__(self):
         self.calls = []
 
-    async def after_serialize_async(self, value, *, ctx):
+    async def after_serialize(self, value, *, ctx):
         self.calls.append(value)
         return value
 
@@ -609,15 +594,15 @@ def test_base_handler_is_noop():
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_base_handler_async_is_noop():
-    """Async hooks of a bare BaseHandler instance pass through too."""
-    handler = BaseHandler()
+async def test_async_base_handler_is_noop():
+    """A bare AsyncBaseHandler instance passes everything through unchanged."""
+    handler = AsyncBaseHandler()
     ctx = HandlerContext(keys=("", ""), hash_value=b"", func=None)
 
-    assert await handler.before_serialize_async("v", ctx=ctx) == (False, "v")
-    assert await handler.after_serialize_async(b"bytes", ctx=ctx) == b"bytes"
-    assert await handler.before_deserialize_async(b"bytes", ctx=ctx) == (False, b"bytes")
-    assert await handler.after_deserialize_async("v", ctx=ctx) == "v"
+    assert await handler.before_serialize("v", ctx=ctx) == (False, "v")
+    assert await handler.after_serialize(b"bytes", ctx=ctx) == b"bytes"
+    assert await handler.before_deserialize(b"bytes", ctx=ctx) == (False, b"bytes")
+    assert await handler.after_deserialize("v", ctx=ctx) == "v"
 
 
 def test_base_handler_subclass_full_cycle(cache: RedisFuncCache):
@@ -638,7 +623,7 @@ def test_base_handler_subclass_full_cycle(cache: RedisFuncCache):
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_base_handler_async_subclass_full_cycle(async_cache: RedisFuncCache):
-    """A subclass overriding only after_serialize_async works on the async cycle."""
+    """A subclass overriding only after_serialize works on the async cycle."""
 
     handler = RecordingAsyncSubHandler()
     c = _make_async_cache(handler)

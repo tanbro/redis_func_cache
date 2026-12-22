@@ -26,7 +26,7 @@ from .serializers import (
 from .typing import CallableT, ClientT, Encodable, Encoded, HashValue
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .handler import HandlerProtocol
+    from .handler import AsyncHandlerProtocol, HandlerProtocol
     from .typing import AsyncAdapter, AsyncClient, Client, Key, SyncAdapter, SyncClient
 
 
@@ -114,7 +114,7 @@ class RedisFuncCache(Generic[ClientT]):
         ignore_backend_errors: bool = False,
         prefix: str = DEFAULT_PREFIX,
         serializer: SerializerSetterValueT = "json",
-        handler: HandlerProtocol | None = None,
+        handler: HandlerProtocol | AsyncHandlerProtocol | None = None,
     ):
         """Initializes the Cache instance with the given parameters.
 
@@ -630,7 +630,7 @@ class RedisFuncCache(Generic[ClientT]):
         bound: BoundArguments | None = None,
         field_ttl: int = 0,
         ignore_backend_errors: bool | None = None,
-        handler: HandlerProtocol | None = None,
+        handler: HandlerProtocol | AsyncHandlerProtocol | None = None,
         **options,
     ) -> Any:
         """Execute the given user function with the provided arguments.
@@ -686,6 +686,9 @@ class RedisFuncCache(Generic[ClientT]):
         if stats:
             stats.count += 1
         handler = self._handler if handler is None else handler
+        # A sync cache only ever invokes the sync handler surface; narrowing
+        # here mirrors the sync-client requirement enforced by the adapter.
+        handler = cast("HandlerProtocol", handler)
         # Effective arguments: the ones the key/hash are computed from, also
         # exposed to handlers so references built from them stay consistent.
         args, kwds = (bound.args, bound.kwargs) if bound else (user_args, user_kwds)
@@ -804,7 +807,7 @@ class RedisFuncCache(Generic[ClientT]):
         bound: BoundArguments | None = None,
         field_ttl: int = 0,
         ignore_backend_errors: bool | None = None,
-        handler: HandlerProtocol | None = None,
+        handler: HandlerProtocol | AsyncHandlerProtocol | None = None,
         **options,
     ) -> Any:
         """Asynchronous version of :meth:`.exec`
@@ -822,6 +825,9 @@ class RedisFuncCache(Generic[ClientT]):
         if stats:
             stats.count += 1
         handler = handler if handler is not None else self._handler
+        # An async cache only ever invokes the async handler surface; narrowing
+        # here mirrors the async-client requirement enforced by the adapter.
+        handler = cast("AsyncHandlerProtocol", handler)
         # Effective arguments: the ones the key/hash are computed from, also
         # exposed to handlers so references built from them stay consistent.
         args, kwds = (bound.args, bound.kwargs) if bound else (user_args, user_kwds)
@@ -864,7 +870,7 @@ class RedisFuncCache(Generic[ClientT]):
                     # deserialization AND after_deserialize.
                     # handled=False: value is the new bytes; keep deserializing.
                     if handler is not None:
-                        handled, cached = await handler.before_deserialize_async(cached, ctx=ctx)
+                        handled, cached = await handler.before_deserialize(cached, ctx=ctx)
                         if handled:
                             return cached
                     cache_retval = self.deserialize(cached, deserialize_func)
@@ -872,7 +878,7 @@ class RedisFuncCache(Generic[ClientT]):
                     # Returns the replacement value directly; no handled flag
                     # since no library default step remains to skip.
                     if handler is not None:
-                        cache_retval = await handler.after_deserialize_async(cache_retval, ctx=ctx)
+                        cache_retval = await handler.after_deserialize(cache_retval, ctx=ctx)
                     return cache_retval
         # Only attempt to execute if mode has not NO_EXEC flag
         if not mode.exec:
@@ -890,7 +896,7 @@ class RedisFuncCache(Generic[ClientT]):
             # skipped (no library-produced bytes remain to post-process).
             # handled=False: value is the new Python object; keep serializing.
             if handler is not None:
-                handled, value = await handler.before_serialize_async(user_retval, ctx=ctx)
+                handled, value = await handler.before_serialize(user_retval, ctx=ctx)
             else:
                 handled, value = False, user_retval
             if handled:
@@ -902,7 +908,7 @@ class RedisFuncCache(Generic[ClientT]):
                 # no library default step remains to skip.
                 if handler is not None:
                     user_retval_serialized = cast(
-                        Encodable, await handler.after_serialize_async(user_retval_serialized, ctx=ctx)
+                        Encodable, await handler.after_serialize(user_retval_serialized, ctx=ctx)
                     )
             try:
                 await self._policy.aput(
@@ -940,7 +946,7 @@ class RedisFuncCache(Generic[ClientT]):
         serializer: SerializerSetterValueT | None = None,
         ttl: int | None = None,
         ignore_backend_errors: bool | None = None,
-        handler: HandlerProtocol | None = None,
+        handler: HandlerProtocol | AsyncHandlerProtocol | None = None,
         excludes: Sequence[str] | None = None,
         excludes_positional: Sequence[int] | None = None,
         **options,

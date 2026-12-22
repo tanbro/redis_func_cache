@@ -21,28 +21,28 @@ A `handler` solves exactly this. Here is the complete implementation:
 ```python
 import redis
 from redis_func_cache import lru_t_policy, RedisFuncCache
-from redis_func_cache.handler import BaseHandler, HandlerContext
+from redis_func_cache.handler import AsyncBaseHandler, HandlerContext
 
 LARGE = 1 << 20  # 1 MiB
 
-class ObjectStorageOffload(BaseHandler):
+class ObjectStorageOffload(AsyncBaseHandler):
     """Store big payloads in object storage; Redis keeps only a reference."""
 
-    async def before_serialize_async(self, value, *, ctx: HandlerContext):
+    async def before_serialize(self, value, *, ctx: HandlerContext):
         payload = encode(value)  # your encoding, e.g. msgpack / HTML bytes
         if len(payload) <= LARGE:
             return False, value  # small: library serializes as usual
         ref = await object_store.put(payload, ctx.args)
         return True, encode_ref(ref)  # large: write only the reference bytes
 
-    async def before_deserialize_async(self, data, *, ctx: HandlerContext):
+    async def before_deserialize(self, data, *, ctx: HandlerContext):
         if not is_ref(data):
             return False, data  # small: library deserializes as usual
         payload = await object_store.get(decode_ref(data))
         return True, decode(payload)  # reference: resolve to the final value
 
-    # Every other hook — after_*, and all *_async methods — is inherited
-    # from BaseHandler as the exact pass-through the conventions prescribe.
+    # Every other hook — the after_* methods — is inherited
+    # from AsyncBaseHandler as the exact pass-through the conventions prescribe.
 
 pool = redis.ConnectionPool.from_url("redis://")
 
@@ -98,16 +98,16 @@ Rule of thumb: if you are only choosing an encoding, use the [serializer](advanc
 
 ## The Four Boundaries
 
-`HandlerProtocol` is a pure structural protocol — implementations need not inherit from it; matching its signatures is the contract, checked statically. The eight methods form two groups (sync and `*_async`): implement at least the group your execution path uses — both if you serve both — and keep the other group as `raise NotImplementedError` placeholders if unused. Within an implemented group every method is defined: boundaries you don't use return their input unchanged and unhandled — `before_*`: `(False, value)`, `after_*`: the value.
+The four hooks come in two protocol/base-class pairs with **identical method names**: `HandlerProtocol` and [`BaseHandler`][] serve the synchronous execution path, `AsyncHandlerProtocol` and [`AsyncBaseHandler`][] serve the asynchronous path — there the same four methods are `async def`. A handler serves one path, matching the cache's client family (the sync/async separation mirrors the sync-client/async-client rule of the cache itself). Pick the pair for your execution path and implement all four methods: boundaries you don't use return their input unchanged and unhandled — `before_*`: `(False, value)`, `after_*`: the value.
 
-Writing all the placeholders by hand is optional: subclass [`BaseHandler`][] and override only the hooks you care about — every inherited hook is exactly the pass-through described above, and a bare `BaseHandler` instance is itself a valid no-op handler. Duck-typed implementations (not inheriting anything) remain equally first-class.
+The protocols are purely structural — implementations need not inherit from anything; matching the signatures is the contract, checked statically. Writing all the placeholders by hand is optional: subclass [`BaseHandler`][] or [`AsyncBaseHandler`][] and override only the hooks you care about — every inherited hook is exactly the pass-through described above, and a bare instance is itself a valid no-op handler. Duck-typed implementations (not inheriting anything) remain equally first-class.
 
-| Boundary                          | Sync                 | Async                      |
+| Boundary                          | Sync method           | Async method          |
 | --------------------------------- | -------------------- | -------------------------- |
-| Write, before library serializes  | `before_serialize`   | `before_serialize_async`   |
-| Write, after library serializes   | `after_serialize`    | `after_serialize_async`    |
-| Read, before library deserializes | `before_deserialize` | `before_deserialize_async` |
-| Read, after library deserializes  | `after_deserialize`  | `after_deserialize_async`  |
+| Write, before library serializes  | `before_serialize`   | `async def before_serialize`   |
+| Write, after library serializes   | `after_serialize`    | `async def after_serialize`    |
+| Read, before library deserializes | `before_deserialize` | `async def before_deserialize` |
+| Read, after library deserializes  | `after_deserialize`  | `async def after_deserialize`  |
 
 ## Handler Context
 
@@ -218,9 +218,9 @@ This preserves the existing [write-only, read-only, and disabled mode semantics]
 
 ## Sync and Async Methods
 
-Sync methods must not be coroutine functions; `*_async` methods must be. The asynchronous path calls **only** the `*_async` methods — there is **no** async-to-sync fallback — so an async cache requires the `*_async` group; a sync-only handler keeps that group as `raise NotImplementedError` placeholders (or inherits them from `BaseHandler`). This guarantees that blocking synchronous I/O can never be introduced onto the event loop implicitly.
+The two paths are served by separate handler classes: `HandlerProtocol`/`BaseHandler` for the synchronous path, `AsyncHandlerProtocol`/`AsyncBaseHandler` for the asynchronous path — there is **no** fallback between them. An async cache calls **only** the async handler's methods, so a handler for an async cache must be an async handler (subclass `AsyncBaseHandler` or match `AsyncHandlerProtocol` duck-typed). This guarantees that blocking synchronous I/O can never be introduced onto the event loop implicitly, and mirrors the cache's own rule that a sync cache requires a sync client and an async cache an async client.
 
-A handler may mix sync and async methods freely across boundaries.
+A function decorated on a sync cache uses sync handlers; on an async cache, async handlers. If a single decorated function must work on both — rare — implement two handlers and attach the right one per cache.
 
 ## Registration
 
@@ -244,4 +244,5 @@ Handlers are orthogonal to `ignore_backend_errors`, and handler errors are **ent
 
 The library also performs **no** runtime validation of handler behavior — no shape checks at registration, no return-value checks at invocation. The type annotations on `HandlerProtocol` are the contract; mypy (or any type checker) is the enforcement.
 
+[`AsyncBaseHandler`]: redis_func_cache.handler.AsyncBaseHandler
 [`BaseHandler`]: redis_func_cache.handler.BaseHandler
