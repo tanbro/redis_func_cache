@@ -103,6 +103,42 @@ directing you to `mode_context()`.
 `mode_context` also works as a decorator, since context managers created with
 `contextlib.contextmanager` support both protocols.
 
+### Mode boundaries in async code
+
+ContextVar semantics have two consequences worth knowing precisely, because
+`await` and `create_task` behave differently:
+
+- **`await` does not switch contexts.** A mode installed around an `await`
+  applies to the entire awaited chain — every coroutine that chain reaches
+  before the `with` block exits sees it:
+
+  ```python
+  with cache.no_cache():
+      await outer()  # outer() and everything it awaits: no cache
+  ```
+
+- **`create_task()` takes a snapshot.** A task receives a _copy_ of the
+  context as it was at task-creation time. Modes installed afterwards are
+  invisible to the task, and changes inside the task never leak back:
+
+  ```python
+  with cache.no_cache():
+      await outer()                # covered
+      task = create_task(inner())  # NOT covered: it captured the
+      await task                   # default mode at creation time
+  ```
+
+  To put a background task under a mode, either create it inside the `with`
+  block, or — clearer — wrap the task body itself:
+
+  ```python
+  async def worker():
+      with cache.mode_context(replace(cache.mode, write=False)):
+          ...
+  ```
+
+The same boundaries apply to `stats_context()`.
+
 ## Statistics
 
 Pass a `stats_context()` around any block and every cache operation performed inside it —
