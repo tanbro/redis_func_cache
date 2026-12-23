@@ -19,7 +19,7 @@ The `serializer` hook cannot do this:
 A `handler` solves exactly this. Here is the complete implementation:
 
 ```python
-import redis
+import redis.asyncio
 from redis_func_cache import lru_t_policy, RedisFuncCache
 from redis_func_cache.handler import AsyncBaseHandler, HandlerContext
 
@@ -44,7 +44,7 @@ class ObjectStorageOffload(AsyncBaseHandler):
     # Every other hook — the after_* methods — is inherited
     # from AsyncBaseHandler as the exact pass-through the conventions prescribe.
 
-pool = redis.ConnectionPool.from_url("redis://")
+pool = redis.asyncio.ConnectionPool.from_url("redis://")
 
 cache = RedisFuncCache(
     __name__,
@@ -59,9 +59,9 @@ cache = RedisFuncCache(
 # returns reference bytes, the handler downloads the payload, and the
 # caller receives the rendered page — unaware any of this happened.
 @cache
-async def user_page(userid: str):
-    user = await get_ueser(userid)
-    return render_user_page(user)
+async def user_info_page(userid):
+    user_info = await get_ueser_info(userid)
+    return render_user_info_page(user_info)
 
 
 # Handlers can also be attached per function instead of cache-wide —

@@ -46,6 +46,8 @@ To utilize alternative serialization methods, such as [msgpack][], you have two 
    - We can use [bson][] as the serializer to cache functions whose return value is a `datetime` object, which cannot be handled by either [JSON][] or [msgpack][].
 
    ```python
+   from datetime import datetime
+   from secrets import token_bytes
    import msgpack
    from redis import Redis
    from redis_func_cache import RedisFuncCache, lru_t_policy
@@ -56,15 +58,11 @@ To utilize alternative serialization methods, such as [msgpack][], you have two 
 
    @cache(serializer=(msgpack.packb, msgpack.unpackb))
    def create_or_get_token(user: str) -> bytes:
-       from secrets import token_bytes
-
-       return token_bytes(32)
+     return token_bytes(32)
 
 
    @cache(serializer="bson")
    def now_time():
-       from datetime import datetime
-
        return datetime.now()
    ```
 
@@ -204,7 +202,7 @@ The serializer and decoder are defined in the `__hash_config__` attribute of the
 This configuration can be illustrated as follows:
 
 ```mermaid
-flowchart TD
+flowchart
     A[Start] --> B{Is fn callable?}
     B -->|No| C[Throw TypeError]
     B -->|Yes| D[Get config conf]
