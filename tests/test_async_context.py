@@ -188,3 +188,89 @@ class TestAsyncContext:
             True,
             True,
         )
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_mode_propagates_down_await_chain(self, cache):
+        """with 块包住 await 时，mode 应对整条 await 链生效（await 不切换上下文）。"""
+
+        @cache
+        async def echo(x):
+            await asyncio.sleep(0)
+            return x
+
+        async def inner():
+            # 处于外层 with 的上下文中：mode 已被 no_cache
+            assert not cache.mode.read
+            assert not cache.mode.write
+            return await echo("inner")
+
+        async def outer():
+            return await inner()
+
+        with cache.no_cache():
+            assert await outer() == "inner"
+
+        # 离开 with 后恢复默认
+        assert cache.mode.read and cache.mode.write
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_mode_task_snapshot(self, cache):
+        """task 的 mode 是创建时刻的快照：创建后再安装的 mode 对 task 不可见，task 内的修改也不外泄。"""
+        from asyncio import create_task
+
+        @cache
+        async def echo(x):
+            await asyncio.sleep(0)
+            return x
+
+        observed = {}
+
+        async def worker():
+            observed["inside_task"] = (cache.mode.read, cache.mode.write)
+
+        # 在 with 之外创建 task：快照是默认 mode
+        task = create_task(worker())
+
+        with cache.no_cache():
+            observed["outside_during_with"] = (cache.mode.read, cache.mode.write)
+            # with 内直接 await 的链路受 no_cache 影响
+            with patch_object(cache.policy, "get") as mock_get, patch_object(cache.policy, "put") as mock_put:
+                assert await echo("v") == "v"
+                mock_get.assert_not_called()
+                mock_put.assert_not_called()
+            # 但先于 with 创建的 task 看不到后来安装的 mode
+            await task
+
+        assert observed["inside_task"] == (True, True)  # 快照，不受 with 影响
+        assert observed["outside_during_with"] == (False, False)
+        assert cache.mode.read and cache.mode.write  # with 退出后恢复
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_stats_context_cross_coroutine(self, cache):
+        """stats 与 mode 同界：task 内的 stats_context 不影响外层，外层的也不进入快照之后创建的 task。"""
+        from asyncio import create_task
+
+        @cache
+        async def echo(x):
+            await asyncio.sleep(0)
+            return x
+
+        observed = {}
+
+        async def worker_with_stats():
+            with cache.stats_context() as stats:
+                await echo("a")
+                observed["task_stats"] = (stats.count, stats.exec)
+
+        assert await echo("v") == "v"
+
+        # 外层 stats_context 不统计 task 内的操作（task 在其外创建）
+        with cache.stats_context() as stats:
+            task = create_task(worker_with_stats())
+            await task
+            await echo("b")
+
+        assert observed["task_stats"] == (1, 1)  # task 只看到自己的一次调用
+        assert stats.count == 1  # 外层只统计了自己的 echo("b")
+        assert stats.exec == 1
+        assert cache._stats.get() is None  # 退出后无残留
