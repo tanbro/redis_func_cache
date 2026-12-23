@@ -26,12 +26,12 @@ def test_mode_is_frozen():
     """Mode 是不可变值对象：字段赋值和属性赋值都直接抛错。"""
     mode = Mode()
     with pytest.raises(FrozenInstanceError):
-        mode.write = False  # ty: ignore[invalid-assignment]
+        mode.write = False  # type: ignore
 
     cache_mode = Mode(write=False)
     assert not cache_mode.write
     with pytest.raises(FrozenInstanceError):
-        cache_mode.read = False  # ty: ignore[invalid-assignment]
+        cache_mode.read = False  # type: ignore
 
     # DEFAULT_MODE 是共享常量，frozen 保证它不可被污染
     assert DEFAULT_MODE == Mode(read=True, write=True, execute=True)
@@ -42,7 +42,7 @@ def test_mode_property(cache_name: str, cache: RedisFuncCache):
     """mode 属性返回当前上下文活跃的 Mode，只读。"""
     assert cache.mode == DEFAULT_MODE
     with pytest.raises(AttributeError):
-        cache.mode = Mode()  # ty: ignore[invalid-assignment]
+        cache.mode = Mode()  # type: ignore
 
     with cache.mode_context(replace(cache.mode, write=False)):
         assert cache.mode == Mode(read=True, write=False, execute=True)
