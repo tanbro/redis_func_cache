@@ -154,20 +154,20 @@ class TestAsyncContext:
 
         async def coroutine_func():
             # 在子协程中，mode 应该是默认值（可读可写可执行）
-            mode = cache.get_mode()
-            results["initial_mode"] = (mode.read, mode.write, mode.exec)
+            mode = cache.mode
+            results["initial_mode"] = (mode.read, mode.write, mode.execute)
 
             # 在子协程中修改 mode
             with cache.no_cache():
-                mode = cache.get_mode()
-                results["disabled_mode"] = (mode.read, mode.write, mode.exec)
+                mode = cache.mode
+                results["disabled_mode"] = (mode.read, mode.write, mode.execute)
 
             # 离开上下文后，mode 应该恢复为默认值
-            mode = cache.get_mode()
-            results["restored_mode"] = (mode.read, mode.write, mode.exec)
+            mode = cache.mode
+            results["restored_mode"] = (mode.read, mode.write, mode.execute)
 
         # 主线程中的 mode 测试
-        main_initial_mode = cache.get_mode()
+        main_initial_mode = cache.mode
 
         # 启动子协程
         task = create_task(coroutine_func())
@@ -175,15 +175,15 @@ class TestAsyncContext:
 
         # 验证子协程中的 mode 隔离性
         assert results["initial_mode"] == (True, True, True)
-        assert results["disabled_mode"] == (False, False, True)  # read=False, write=False, exec=True
+        assert results["disabled_mode"] == (False, False, True)  # read=False, write=False, execute=True
         assert results["restored_mode"] == (True, True, True)
 
         # 主线程中的 mode 测试
-        main_after_coroutine_mode = cache.get_mode()
+        main_after_coroutine_mode = cache.mode
 
         # 验证主线程中的 mode 未受影响
-        assert (main_initial_mode.read, main_initial_mode.write, main_initial_mode.exec) == (True, True, True)
-        assert (main_after_coroutine_mode.read, main_after_coroutine_mode.write, main_after_coroutine_mode.exec) == (
+        assert (main_initial_mode.read, main_initial_mode.write, main_initial_mode.execute) == (True, True, True)
+        assert (main_after_coroutine_mode.read, main_after_coroutine_mode.write, main_after_coroutine_mode.execute) == (
             True,
             True,
             True,

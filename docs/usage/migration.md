@@ -1,5 +1,51 @@
 # Migration Guide
 
+## v1.x → v2.x
+
+### Cache mode API (ADR 0009)
+
+`Mode` is now a **frozen** dataclass, and the get/set raw API is gone in favor
+of a read-only property plus context managers:
+
+- `Mode.exec` is renamed to `Mode.execute`.
+- `cache.get_mode()` is replaced by the read-only `mode` property
+  (`cache.mode`). It returns the active mode directly — no copy is needed
+  because the value is immutable. Build a variant with
+  `dataclasses.replace(cache.mode, write=False)` or a literal `Mode(...)`.
+- `cache.set_mode()` / `cache.reset_mode()` are removed. The only way to
+  activate a mode is `mode_context()` (or its wrappers `no_cache()` /
+  `read_only()` / `write_only()`), which restores the previous mode on exit.
+
+**Old (v1.x):**
+
+```python
+mode = cache.get_mode()
+mode.write = False
+with cache.mode_context(mode):
+    ...
+```
+
+**New (v2.x):**
+
+```python
+from dataclasses import replace
+
+with cache.mode_context(replace(cache.mode, write=False)):
+    ...
+```
+
+Mutating a `Mode` (or assigning to `cache.mode`) now raises immediately,
+instead of silently modifying a copy that never takes effect.
+
+### Handler protocols split by execution path (ADR 0008)
+
+The paired `a`-prefixed async hooks (`abefore_serialize`, `aafter_deserialize`,
+...) on one protocol are replaced by two protocols with identically named
+methods: `HandlerProtocol` / `BaseHandler` for the synchronous path and
+`AsyncHandlerProtocol` / `AsyncBaseHandler` for the asynchronous path, whose
+four hooks are `async def`. A handler now serves one execution path, mirroring
+the cache's own sync-client/sync-cache rule.
+
 ## v0.x → v1.x
 
 v1.0 replaces the mixin-based policy architecture with **composition**. The
@@ -143,6 +189,9 @@ cache = RedisFuncCache("my-cache", my_policy, factory=factory)
 | `is_redis_sync_client` / `is_redis_async_client`                               | `is_sync_client` / `is_async_client` (capability detection)                                                                                                     |
 | `RedisFuncCache.disable_rw()`                                                  | `RedisFuncCache.no_cache()`                                                                                                                                     |
 | policy method parameter `backend:`                                             | `adapter:` (same call shapes)                                                                                                                                   |
+
+For the v2.x renames (`get_mode`/`set_mode`/`reset_mode`, `Mode.exec`), see the
+[mode section](#cache-mode-api-adr-0009) above.
 
 ## v0.6 → v0.7
 

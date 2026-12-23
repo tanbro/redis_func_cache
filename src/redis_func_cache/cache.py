@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Coroutine, Generator, Sequence
 from contextlib import contextmanager
-from contextvars import ContextVar, Token
-from copy import copy
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from functools import wraps
 from inspect import BoundArguments, Parameter, iscoroutinefunction, signature
@@ -742,7 +741,7 @@ class RedisFuncCache(Generic[ClientT]):
                         cache_retval = handler.after_deserialize(cache_retval, ctx=ctx)
                     return cache_retval
         # Only attempt to execute if mode has not NO_EXEC flag
-        if not mode.exec:
+        if not mode.execute:
             raise CacheMissError("The cache does not hit and function will not execute")
         exec_retval = user_function(*user_args, **user_kwds)
         if stats:
@@ -881,7 +880,7 @@ class RedisFuncCache(Generic[ClientT]):
                         cache_retval = await handler.after_deserialize(cache_retval, ctx=ctx)
                     return cache_retval
         # Only attempt to execute if mode has not NO_EXEC flag
-        if not mode.exec:
+        if not mode.execute:
             raise CacheMissError("The cache does not hit and function will not execute")
         user_retval = await user_function(*user_args, **user_kwds)
         if stats:
@@ -1153,26 +1152,33 @@ class RedisFuncCache(Generic[ClientT]):
 
     __call__ = decorate
 
-    def get_mode(self) -> Mode:
-        """Return a **copy** of the cache mode.
+    @property
+    def mode(self) -> Mode:
+        """The active cache mode of the current context.
 
-        The cache mode inside the class instance is contextual variable, which is thread local and thread safe.
+        The mode is contextual (a
+        [ContextVar](https://docs.python.org/3/library/contextvars.html#contextvars.ContextVar)):
+        each thread and each async task maintains its own independent active
+        mode, so reading this property never interferes with other contexts.
 
-        .. versionadded:: 0.5
-        """
-        return copy(self._mode.get())
+        :class:`Mode` is frozen — the returned value can be held and shared
+        freely, and a variant is built with :func:`dataclasses.replace` or a
+        literal constructor call. To activate a mode, use :meth:`mode_context`
+        (or one of its convenience wrappers :meth:`no_cache`, :meth:`read_only`
+        and :meth:`write_only`); the context manager restores the previous mode
+        on exit.
 
-    def set_mode(self, mode: Mode) -> Token[Mode]:
-        """
-        .. versionadded:: 0.5
-        """
-        return self._mode.set(mode)
+        Example:
 
-    def reset_mode(self, token: Token[Mode]):
+            ::
+
+                with cache.mode_context(replace(cache.mode, write=False)):
+                    ...  # reads allowed, writes silently skipped
+
+        .. versionadded:: 2.0
+            Replaces ``get_mode()``.
         """
-        .. versionadded:: 0.5
-        """
-        self._mode.reset(token)
+        return self._mode.get()
 
     @contextmanager
     def mode_context(self, mode: Mode) -> Generator[Mode]:
@@ -1194,10 +1200,7 @@ class RedisFuncCache(Generic[ClientT]):
                 def func(): ...
 
 
-                mode = cache.get_mode()
-                mode.write = False
-
-                with cache.mode_context(mode):
+                with cache.mode_context(replace(cache.mode, write=False)):
                     result = func()  # will be executed without cache write
 
         .. versionadded:: 0.5
@@ -1259,7 +1262,7 @@ class RedisFuncCache(Generic[ClientT]):
 
         .. versionadded:: 0.5
         """
-        mode = replace(self._mode.get(), read=True, write=False, exec=False)
+        mode = replace(self._mode.get(), read=True, write=False, execute=False)
         with self.mode_context(mode) as x:
             yield x
 
@@ -1386,20 +1389,25 @@ class RedisFuncCache(Generic[ClientT]):
         return await self._policy.avacuum_all_pairs(adapter, self.prefix, self.name, batch_size)
 
 
-@dataclass
+@dataclass(frozen=True)
 class Mode:
-    """A :func:`dataclasses.dataclass` for cache operation mode flags.
+    """A frozen :func:`dataclasses.dataclass` for cache operation mode flags.
 
-    Defines how the cache behaves when executing decorated functions.
+    Defines how the cache behaves when executing decorated functions. A
+    ``Mode`` is immutable: build a variant with :func:`dataclasses.replace`
+    or a literal constructor call instead of mutating an existing one.
 
     .. versionadded:: 0.5
+
+    .. versionchanged:: 2.0
+        Frozen; the ``exec`` flag was renamed to ``execute``.
     """
 
     read: bool = True
     """Allow reading from cache backend"""
     write: bool = True
     """Allow writing to cache backend"""
-    exec: bool = True
+    execute: bool = True
     """Allow function execution"""
 
 

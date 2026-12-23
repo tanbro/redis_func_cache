@@ -14,21 +14,25 @@ task maintains its own independent state, so one context can never interfere wit
 
 ## Cache Mode
 
-The mode is a small value object with three flags:
+The mode is a small **immutable** value object with three flags:
 
 ```python
-@dataclass
+@dataclass(frozen=True)
 class Mode:
-    read: bool = True   # allow reading from the cache backend
-    write: bool = True  # allow writing to the cache backend
-    exec: bool = True   # allow function execution
+    read: bool = True    # allow reading from the cache backend
+    write: bool = True   # allow writing to the cache backend
+    execute: bool = True # allow function execution
 ```
 
-[`get_mode()`][] returns a **copy** of the active mode, so mutating it never affects the
-cache until you install it. To install one, use the context manager — this is almost always
-what you want:
+Because `Mode` is frozen, the [`mode` property][] can return the active mode
+directly — the value can be held and shared freely, and a variant is built
+with [`replace()`](https://docs.python.org/3/library/dataclasses.html#dataclasses.replace)
+or a literal constructor call. There is deliberately **no setter**: the only
+way to activate a mode is a context manager, so the previous mode is always
+restored on exit and a mode change can never leak out of a scope.
 
 ```python
+from dataclasses import replace
 from redis_func_cache import RedisFuncCache
 
 cache = RedisFuncCache("my-cache", lru_t_policy, client=redis_client)
@@ -52,9 +56,13 @@ with cache.read_only():
 # Disable cache interaction entirely
 with cache.no_cache():
     get_user_data(123)  # always executed, as if no cache existed
+
+# Arbitrary flag combination: reads allowed, writes silently skipped
+with cache.mode_context(replace(cache.mode, write=False)):
+    get_user_data(123)
 ```
 
-Semantics per flag combination (with the default `exec=True`):
+Semantics per flag combination (with the default `execute=True`):
 
 | Context        | `read` | `write` | On hit                | On miss                                   |
 | -------------- | ------ | ------- | --------------------- | ----------------------------------------- |
@@ -73,34 +81,27 @@ Notes:
 - Contexts nest and compose freely: the innermost active mode wins, and the previous mode
   is restored on exit.
 
-### `mode_context()` and the raw API
+### `mode_context()` and the active mode
 
 The three convenience managers are sugar over `mode_context()`, which installs an explicit
-`Mode` and restores the previous one on exit:
+`Mode` and restores the previous one on exit. Reading [`cache.mode`][`mode` property]
+shows the mode active in the current thread or async task:
 
 ```python
-mode = cache.get_mode()
-mode.write = False  # e.g. a maintenance job that must not repopulate the cache
+from dataclasses import replace
 
-with cache.mode_context(mode):
+# e.g. a maintenance job that must not repopulate the cache
+with cache.mode_context(replace(cache.mode, write=False)):
     get_user_data(123)  # reads allowed, writes silently skipped
 ```
 
-For framework-style integration where a context manager does not fit, the same effect is
-available through the raw `ContextVar` tokens:
+There is no raw token API: installing a mode without an accompanying restore is
+precisely the failure mode `mode_context()` exists to prevent, so the library
+does not offer it. `cache.mode` is read-only by design — assigning to it raises,
+directing you to `mode_context()`.
 
-```python
-mode = cache.get_mode()
-mode.read = False
-token = cache.set_mode(mode)
-try:
-    ...  # cache writes only
-finally:
-    cache.reset_mode(token)
-```
-
-`set_mode()` returns the token; pass it to `reset_mode()` to restore the state that was
-active before the call. These are also thread- and coroutine-isolated.
+`mode_context` also works as a decorator, since context managers created with
+`contextlib.contextmanager` support both protocols.
 
 ## Statistics
 
@@ -164,5 +165,5 @@ the counter increments — no extra Redis round trips.
 - [Considerations](considerations.md) — ContextVar isolation guarantees.
 
 [`Stats`]: redis_func_cache.cache.RedisFuncCache.Stats
-[`get_mode()`]: redis_func_cache.cache.RedisFuncCache.get_mode
+[`mode` property]: redis_func_cache.cache.RedisFuncCache.mode
 [`CacheMissError`]: redis_func_cache.exceptions.CacheMissError

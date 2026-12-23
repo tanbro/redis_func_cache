@@ -175,7 +175,7 @@ Note on size reporting: `cache.get_size()` returns the index structure cardinali
 
 ## Cache Mode Control
 
-Cache behavior can be steered per call scope: bypass reads, bypass writes, or disable the cache entirely — plus a [`Stats`](modes-and-stats.md) object counting reads, writes, hits, misses, executions and errors for calls made inside a scope. Full semantics, the flag table, the raw `set_mode`/`reset_mode` API and `stats_context()` usage are documented in [Cache Mode Control and Statistics](modes-and-stats.md):
+Cache behavior can be steered per call scope: bypass reads, bypass writes, or disable the cache entirely — plus a [`Stats`](modes-and-stats.md) object counting reads, writes, hits, misses, executions and errors for calls made inside a scope. Full semantics, the flag table, `mode_context()` and `stats_context()` usage are documented in [Cache Mode Control and Statistics](modes-and-stats.md):
 
 ```python
 # Normal operation

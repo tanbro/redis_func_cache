@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -288,10 +289,7 @@ def test_mode_write_false_skips_write_handler():
     def echo(x):
         return {"value": x}
 
-    mode = c.get_mode()
-    mode.write = False
-    mode.exec = True
-    with c.mode_context(mode):
+    with c.mode_context(replace(c.mode, write=False, execute=True)):
         # read=True, miss → exec allowed, write skipped
         assert echo(1) == {"value": 1}
 
@@ -313,9 +311,7 @@ def test_mode_read_false_skips_read_handler():
     assert echo(1) == {"value": 1}
     handler.calls.clear()
 
-    mode = c.get_mode()
-    mode.read = False
-    with c.mode_context(mode):
+    with c.mode_context(replace(c.mode, read=False)):
         assert echo(1) == {"value": 1}
 
     assert "before_deserialize" not in [name for name, _ in handler.calls]
